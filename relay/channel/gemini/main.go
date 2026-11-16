@@ -16,7 +16,6 @@ import (
 	"github.com/songquanpeng/one-api/common/logger"
 	dbmodel "github.com/songquanpeng/one-api/model"
 	"github.com/songquanpeng/one-api/relay/channel/openai"
-	"github.com/songquanpeng/one-api/relay/constant"
 	"github.com/songquanpeng/one-api/relay/model"
 	"github.com/songquanpeng/one-api/relay/util"
 	"github.com/songquanpeng/one-api/service"
@@ -691,7 +690,7 @@ func responseGeminiChat2OpenAI(response *ChatResponse) *openai.TextResponse {
 				Role:    "assistant",
 				Content: "",
 			},
-			FinishReason: constant.StopFinishReason,
+			FinishReason: candidate.FinishReason,
 		}
 
 		parts := candidate.Content.Parts
@@ -769,7 +768,6 @@ func responseGeminiChat2OpenAI(response *ChatResponse) *openai.TextResponse {
 				}
 			}
 			choice.Message.ToolCalls = toolCalls
-			choice.FinishReason = "tool_calls"
 		} else if len(inlineImages) > 0 {
 			// 有图像数据时，返回 content parts 数组格式
 			var contentParts []model.MessageContent
