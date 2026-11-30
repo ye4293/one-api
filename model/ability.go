@@ -457,6 +457,16 @@ func EnableModelOnChannel(channelId int, modelName string) error {
 	})
 }
 
+// ClearModelDynamicPriority 把 (channel_id, model) 所有分组行的动态优先级清为 0。
+//
+// dp=0 在 selectByDynamicPriority 中表示「未评分」，会进入探索池；调用方必须保证该模型
+// 已被禁用（不参与分发）后再清零，否则坏渠道反而可能抢到探索流量。
+func ClearModelDynamicPriority(channelId int, modelName string) error {
+	return DB.Model(&Ability{}).
+		Where("channel_id = ? AND model = ?", channelId, modelName).
+		Update("dynamic_priority", 0).Error
+}
+
 // GetEnabledModelsForGroup 返回当前分组实际可用的模型，不依赖适配器静态目录。
 func GetEnabledModelsForGroup(group string) ([]string, error) {
 	models := make([]string, 0)

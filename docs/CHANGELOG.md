@@ -8,6 +8,13 @@
 
 ## 2026-11-30
 
+### feat(channel): 模型详情页单个/批量测试渠道并联动动态优先级
+- **分支**: `feat/model-channel-test`
+- **类型**: 新功能
+- **涉及文件**: `controller/model_channel_probe.go`、`controller/model_channel_probe_handler_test.go`、`model/ability.go`、`router/api-router.go`；前端 `ezlinkai-web`：`sections/model/model-channels-table.tsx`、`sections/model/types.ts`、`app/api/channel/model_channel_test/route.ts`
+- **说明**: 新增 `POST /api/channel/model_channel_test`。测试通过会恢复模型自动禁用并写入动态优先级；命中自动禁用规则（单 key、渠道允许自动禁用）会模型级禁用并清空动态优先级；超时、429 等临时错误只记失败样本，不禁用；渠道级禁用只测试、不改状态。前端模型详情页新增单行测试、勾选批量测试（并发 3）和测试结果列。
+- **关联计划**: `docs/plans/2026-11-30-model-channel-test.md`
+
 ### perf(channel): filter 精准巡检改为并发 worker 池
 
 - **分支**: `filter-check-worker-pool`
