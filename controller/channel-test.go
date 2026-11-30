@@ -638,15 +638,26 @@ func testChannels(notify bool, scope string, keyword string, channelType *int, s
 	if disableThreshold == 0 {
 		disableThreshold = 10000000 // a impossible value
 	}
+	// filter 巡检走 worker 池并发（一次可能命中数万渠道），其他 scope 保持串行与原节流语义。
+	concurrency := 1
+	if scope == "filter" {
+		concurrency = config.FilterCheckConcurrency
+		if concurrency < 1 {
+			concurrency = 1
+		}
+	}
+	var processed, disabled, enabled, skipped int64
 	go func() {
-		for _, channel := range channels {
+		runChannelWorkers(channels, concurrency, func(channel *model.Channel) {
 			if !channel.AutoEnabled {
+				atomic.AddInt64(&skipped, 1)
 				logger.SysLog(fmt.Sprintf(
 					"skip auto-enable channel #%d (%s): channel auto_enabled is disabled",
 					channel.Id, channel.Name,
 				))
-				continue
+				return
 			}
+			atomic.AddInt64(&processed, 1)
 			isChannelEnabled := channel.Status == common.ChannelStatusEnabled
 			tik := time.Now()
 			err, openaiErr, _, _ := testChannel(channel, specifiedModel, true)
@@ -675,11 +686,13 @@ func testChannels(notify bool, scope string, keyword string, channelType *int, s
 					if reason == "" {
 						reason = "命中自动禁用规则"
 					}
+					atomic.AddInt64(&disabled, 1)
 					monitor.DisableChannelSafelyWithStatusCode(channel.Id, channel.Name, reason, "N/A (Filter Test)", -1)
 				} else if !isChannelEnabled && testPassed {
 					if e := model.UpdateChannelStatusById(channel.Id, common.ChannelStatusEnabled); e != nil {
 						logger.SysError(fmt.Sprintf("filter check: enable channel %d failed: %s", channel.Id, e.Error()))
 					} else {
+						atomic.AddInt64(&enabled, 1)
 						logger.SysLog(fmt.Sprintf("filter check: channel #%d (%s) re-enabled after test success", channel.Id, channel.Name))
 					}
 				} else if isChannelEnabled && err != nil && !matchesRule {
@@ -707,6 +720,12 @@ func testChannels(notify bool, scope string, keyword string, channelType *int, s
 			// 单模型恢复内联提升渠道 status；不可探测的模型只能通过前端「模型自动禁用」批量启用救火。
 			channel.UpdateResponseTime(milliseconds)
 			time.Sleep(config.RequestInterval)
+		})
+		if scope == "filter" {
+			// disabled 为命中禁用规则的次数；多 key 渠道在 DisableChannelSafelyWithStatusCode 内会跳过整渠道禁用。
+			logger.SysLog(fmt.Sprintf("filter check round done: candidates=%d processed=%d disabled=%d enabled=%d skipped=%d concurrency=%d",
+				len(channels), atomic.LoadInt64(&processed), atomic.LoadInt64(&disabled),
+				atomic.LoadInt64(&enabled), atomic.LoadInt64(&skipped), concurrency))
 		}
 		lock.Lock()
 		*running = false
@@ -719,6 +738,30 @@ func testChannels(notify bool, scope string, keyword string, channelType *int, s
 		}
 	}()
 	return nil
+}
+
+// runChannelWorkers 用 concurrency 个 worker 并发执行 fn，阻塞到全部渠道处理完毕。
+// 每个渠道只派发给一个 worker；concurrency<1 时按 1 处理。
+func runChannelWorkers(channels []*model.Channel, concurrency int, fn func(*model.Channel)) {
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	jobs := make(chan *model.Channel)
+	var wg sync.WaitGroup
+	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for channel := range jobs {
+				fn(channel)
+			}
+		}()
+	}
+	for _, channel := range channels {
+		jobs <- channel
+	}
+	close(jobs)
+	wg.Wait()
 }
 
 func TestChannels(c *gin.Context) {

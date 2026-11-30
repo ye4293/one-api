@@ -6,6 +6,17 @@
 
 ---
 
+## 2026-11-30
+
+### perf(channel): filter 精准巡检改为并发 worker 池
+
+- **分支**: `filter-check-worker-pool`
+- **类型**: perf
+- **涉及文件**: `common/config/config.go`、`controller/channel-test.go`、`controller/channel_filter_workers_test.go`、`docs/plans/2026-11-30-filter-check-worker-pool.md`
+- **说明**: `scope=filter` 巡检原为单 goroutine 串行，3.6 万渠道需 30h+。新增 `FILTER_CHECK_CONCURRENCY`（默认 8），filter 走 jobs channel + WaitGroup worker 池；其他 scope 并发保持 1，行为不变。单飞闸在全部 worker 结束后释放，并新增 `filter check round done` 汇总日志。
+- **验证**: 新增 `runChannelWorkers` 单测（每渠道恰好一次、峰值并发不超限、非法并发退化为 1、空列表）；`go build ./... && go vet ./...`、`go test ./controller/ -run 'Filter|ChannelWorkers' -race` 通过。
+- **关联计划**: `docs/plans/2026-11-30-filter-check-worker-pool.md`
+
 ## 2026-11-10
 
 ### fix(gemini): 流式 tool call 输出补齐 index 字段

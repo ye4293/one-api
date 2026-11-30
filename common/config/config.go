@@ -264,6 +264,10 @@ var SyncFrequency = env.Int("SYNC_FREQUENCY", 10*60) // unit is second
 // 默认 16：可在 ~10 分钟一轮内跑完数百个积压候选。下限保护 >=1。
 var RecoverConcurrency = env.Int("RECOVER_CONCURRENCY", 16)
 
+// FilterCheckConcurrency scope=filter 精准巡检的并发 worker 数。一次巡检可能命中数万渠道，
+// 串行跑需要数十小时；默认 8 比恢复探针保守，避免共用出口 IP 时触发上游限流。下限保护 >=1。
+var FilterCheckConcurrency = env.Int("FILTER_CHECK_CONCURRENCY", 8)
+
 var BatchUpdateEnabled = false
 var BatchUpdateInterval = env.Int("BATCH_UPDATE_INTERVAL", 5)
 
