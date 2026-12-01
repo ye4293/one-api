@@ -54,6 +54,9 @@ type RelayMeta struct {
 	UserChannelRatio float64
 	// StreamStatus 记录流式响应的结束原因和过程错误，非流式请求为 nil
 	StreamStatus *StreamStatus
+	// PricingModelName 查价使用的模型名；为空时与 BillingModelName() 相同。
+	// 重定向后的模型未配置价格时，由入口回退为原始模型名。
+	PricingModelName string
 }
 
 // SetFirstResponseTime 设置首字响应时间（只设置一次）
@@ -94,6 +97,14 @@ func (m *RelayMeta) BillingModelName() string {
 		return m.ActualModelName
 	}
 	return m.OriginModelName
+}
+
+// PricingModel 返回查价使用的模型名，未单独指定时与 BillingModelName() 相同。
+func (m *RelayMeta) PricingModel() string {
+	if m.PricingModelName != "" {
+		return m.PricingModelName
+	}
+	return m.BillingModelName()
 }
 
 func GetRelayMeta(c *gin.Context) *RelayMeta {

@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-01
+
+### fix(billing): chat 重定向模型未配置价格时回退按原始模型计费
+- **分支**: `fix/chat-mapped-model-pricing-fallback`
+- **类型**: fix
+- **涉及文件**: `common/model-ratio.go`、`relay/util/relay_meta.go`、`relay/controller/helper.go`、`relay/controller/text.go`、`relay/controller/pricing_model_fallback_test.go`
+- **说明**: `dd44390b` 起 `/v1/chat/completions` 按重定向后的模型查价，重定向到 `global.anthropic.claude-opus-5-5` 等未配置价格的上游 ID 时落到兜底倍率 30（$60/1M）、补全倍率 1。新增 `common.HasModelPricing` 与 `RelayMeta.PricingModelName`：实际模型无固定价格也无倍率、而原始模型已配置时，预扣与结算均回退按原始模型查价，输出 `mapped_model_pricing_fallback` 告警（渠道、原始/实际模型、request ID），并在 `billingDetails.pricing_model_name` 记录；重定向到已配置价格的模型仍按实际模型计费。
+- **验证**: 新增 `resolvePricingModelName` 分支单测与回退结算单测；`go build ./... && go vet ./...`、`go test ./relay/controller/` 通过。
+- **关联计划**: `docs/plans/2026-12-01-chat-mapped-model-pricing-fallback.md`
+
 ## 2026-11-30
 
 ### feat(channel): 模型详情页单个/批量测试渠道并联动动态优先级

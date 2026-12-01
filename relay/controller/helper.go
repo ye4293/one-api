@@ -162,10 +162,31 @@ func getPreConsumedQuota(textRequest *relaymodel.GeneralOpenAIRequest, promptTok
 	return int64(float64(preConsumedTokens) * ratio)
 }
 
+// resolvePricingModelName 返回查价使用的模型名。
+// 重定向后的实际模型已配置价格时按实际模型计费；未配置时回退原始模型，
+// 避免上游模型 ID（如 global.anthropic.xxx）落到未知模型兜底倍率 30。
+func resolvePricingModelName(c *gin.Context, meta *util.RelayMeta) string {
+	actual := meta.BillingModelName()
+	origin := meta.OriginModelName
+	if origin == "" || actual == origin || common.HasModelPricing(actual) {
+		return actual
+	}
+	ctx := c.Request.Context()
+	requestID := c.GetString("X-Request-ID")
+	if !common.HasModelPricing(origin) {
+		logger.Warnf(ctx, "mapped_model_pricing_missing channel=%d origin_model=%s actual_model=%s request_id=%s: 原始与重定向模型均未配置价格，按默认倍率计费",
+			meta.ChannelId, origin, actual, requestID)
+		return actual
+	}
+	logger.Warnf(ctx, "mapped_model_pricing_fallback channel=%d origin_model=%s actual_model=%s request_id=%s: 重定向模型未配置价格，回退按原始模型计费",
+		meta.ChannelId, origin, actual, requestID)
+	return origin
+}
+
 func preConsumeQuota(ctx context.Context, textRequest *relaymodel.GeneralOpenAIRequest, promptTokens int, ratio float64, meta *util.RelayMeta) (int64, *relaymodel.ErrorWithStatusCode) {
 	var preConsumedQuota int64
 
-	billingModelName := meta.BillingModelName()
+	billingModelName := meta.PricingModel()
 	if billingModelName == "" {
 		billingModelName = textRequest.Model
 	}
@@ -266,7 +287,7 @@ func postConsumeQuota(ctx context.Context, c *gin.Context, usage *relaymodel.Usa
 		cacheWriteTokens = int(cacheWriteUsage.Total)
 	}
 
-	billingModelName := meta.BillingModelName()
+	billingModelName := meta.PricingModel()
 	if billingModelName == "" {
 		billingModelName = textRequest.Model
 	}
@@ -372,6 +393,10 @@ func postConsumeQuota(ctx context.Context, c *gin.Context, usage *relaymodel.Usa
 			"user_channel_ratio": meta.UserChannelRatio,
 		}
 		overrides.pricingInfo().appendBillingDetails(billingDetails)
+		// 重定向模型未配置价格、回退按原始模型查价时记录实际查价模型
+		if meta.PricingModelName != "" && meta.PricingModelName != meta.BillingModelName() {
+			billingDetails["pricing_model_name"] = meta.PricingModelName
+		}
 		// 多 Key 渠道：记录本次实际使用的 Key 索引
 		if meta.IsMultiKey && meta.KeyIndex != nil {
 			billingDetails["is_multi_key"] = true

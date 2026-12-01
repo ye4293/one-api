@@ -54,9 +54,9 @@ func RelayTextHelper(c *gin.Context) *model.ErrorWithStatusCode {
 	meta.ActualModelName = textRequest.Model
 	audit.SetMeta(c, meta.IsStream, meta.ActualModelName) // 审计：供中间件 defer 组装记录
 	// get model ratio & group ratio
-	// 有模型重定向时使用实际调用的模型名计费
-	billingModelName := meta.BillingModelName()
-	modelRatio := common.GetModelRatio(billingModelName)
+	// 有模型重定向时使用实际调用的模型名计费；实际模型未配置价格时回退原始模型
+	meta.PricingModelName = resolvePricingModelName(c, meta)
+	modelRatio := common.GetModelRatio(meta.PricingModel())
 	// groupRatio 现在是"融合后的总折扣" = 等级折扣 × 渠道折扣 × 用户渠道折扣
 	groupRatio := meta.CombinedGroupRatio()
 	ratio := modelRatio * groupRatio

@@ -513,7 +513,8 @@ func UpdateModelRatioByJSONString(jsonStr string) error {
 	return replacePricingMap(&ModelRatio, jsonStr)
 }
 
-func GetModelRatio(name string) float64 {
+// resolveModelRatio 按 GetModelRatio 的口径查模型倍率，不做未知模型兜底。
+func resolveModelRatio(name string) (float64, bool) {
 	if strings.HasPrefix(name, "qwen-") && strings.HasSuffix(name, "-internet") {
 		name = strings.TrimSuffix(name, "-internet")
 	}
@@ -524,10 +525,25 @@ func GetModelRatio(name string) float64 {
 	if !ok {
 		ratio, ok = DefaultModelPrice[name]
 	}
+	return ratio, ok
+}
+
+func GetModelRatio(name string) float64 {
+	ratio, ok := resolveModelRatio(name)
 	if !ok {
 		return 30
 	}
 	return ratio
+}
+
+// HasModelPricing 判断模型是否配置了固定价格或模型倍率；
+// 为 false 时 GetModelRatio 只能返回未知模型兜底值 30。
+func HasModelPricing(name string) bool {
+	if _, ok := lookupPricingValue(&ModelPrice, name); ok {
+		return true
+	}
+	_, ok := resolveModelRatio(name)
+	return ok
 }
 
 func CompletionRatio2JSONString() string {
