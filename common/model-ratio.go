@@ -528,16 +528,20 @@ func resolveModelRatio(name string) (float64, bool) {
 	return ratio, ok
 }
 
+// DefaultUnknownModelRatio 未配置价格的模型使用的兜底倍率（1 = $2/1M tokens）。
+// 原为 30（$60/1M），上游模型 ID 等未配置名称会被按高价多计费。
+const DefaultUnknownModelRatio = 1.0
+
 func GetModelRatio(name string) float64 {
 	ratio, ok := resolveModelRatio(name)
 	if !ok {
-		return 30
+		return DefaultUnknownModelRatio
 	}
 	return ratio
 }
 
 // HasModelPricing 判断模型是否配置了固定价格或模型倍率；
-// 为 false 时 GetModelRatio 只能返回未知模型兜底值 30。
+// 为 false 时 GetModelRatio 只能返回兜底值 DefaultUnknownModelRatio。
 func HasModelPricing(name string) bool {
 	if _, ok := lookupPricingValue(&ModelPrice, name); ok {
 		return true

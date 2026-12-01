@@ -222,7 +222,7 @@ func TestPricingFallbacksAfterRefresh(t *testing.T) {
 	if got := GetClaudeCacheReadRatio("pricing-fallback"); got != 0.1 {
 		t.Errorf("Claude 缓存读必须使用独立默认值，得到 %v", got)
 	}
-	if GetModelRatio("pricing-missing") != 30 || GetModelPrice("pricing-missing", false) != -1 ||
+	if GetModelRatio("pricing-missing") != DefaultUnknownModelRatio || GetModelPrice("pricing-missing", false) != -1 ||
 		GetAudioInputRatio("pricing-missing") != 1 || GetImageInputRatio("pricing-missing") != 1 ||
 		GetClaudeCacheCreation5mRatio("pricing-missing") != 1.25 || GetClaudeCacheCreation1hRatio("pricing-missing") != 2 {
 		t.Fatal("缺失项的默认价格发生变化")

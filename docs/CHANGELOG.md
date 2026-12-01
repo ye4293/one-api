@@ -8,6 +8,13 @@
 
 ## 2026-12-01
 
+### fix(billing): 未配置价格模型的兜底倍率由 30 改为 1
+- **分支**: `fix/chat-mapped-model-pricing-fallback`
+- **类型**: fix
+- **涉及文件**: `common/model-ratio.go`、`common/pricing_concurrency_test.go`、`controller/channel_upstream_probe.go`、`relay/controller/helper.go`、`relay/controller/pricing_model_fallback_test.go`
+- **说明**: `GetModelRatio` 对未配置模型兜底返回 30（$60/1M），未配置时会按高价多计费。改为常量 `DefaultUnknownModelRatio = 1`（$2/1M）。影响所有经 `GetModelRatio` 计费/展示的入口（chat、Claude 原生、Responses、Gemini、音频、图片、渠道测试、模型广场与指标页展示价），仅针对未配置倍率且无固定价格的模型。
+- **验证**: `go build ./... && go vet ./...`、`go test ./common/ ./relay/controller/` 通过。
+
 ### fix(billing): chat 重定向模型未配置价格时回退按原始模型计费
 - **分支**: `fix/chat-mapped-model-pricing-fallback`
 - **类型**: fix

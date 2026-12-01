@@ -52,7 +52,7 @@ func TestChatPostConsumeFallsBackToOriginPricing(t *testing.T) {
 		t.Fatalf("model ratio=%v, want 2.5", modelRatio)
 	}
 	postConsumeQuota(c.Request.Context(), c, pricingTestUsage(1000, 100, 0, 0), meta, &relaymodel.GeneralOpenAIRequest{Model: fallbackActualModel}, modelRatio, 0, modelRatio, 1, 1, "", "", 0)
-	// 1000×2.5 + 100×2.5×5：按原始模型的模型倍率与补全倍率结算，而非兜底倍率 30 / 补全倍率 1。
+	// 1000×2.5 + 100×2.5×5：按原始模型的模型倍率与补全倍率结算，而非兜底倍率 / 补全倍率 1。
 	log := assertPricingConsumption(t, db, 3750, 1)
 	if got := readPricingDetails(t, log, "billingDetails")["pricing_model_name"]; got != fallbackOriginModel {
 		t.Fatalf("pricing_model_name=%v, want %s", got, fallbackOriginModel)

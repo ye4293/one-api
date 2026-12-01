@@ -164,7 +164,7 @@ func getPreConsumedQuota(textRequest *relaymodel.GeneralOpenAIRequest, promptTok
 
 // resolvePricingModelName 返回查价使用的模型名。
 // 重定向后的实际模型已配置价格时按实际模型计费；未配置时回退原始模型，
-// 避免上游模型 ID（如 global.anthropic.xxx）落到未知模型兜底倍率 30。
+// 避免上游模型 ID（如 global.anthropic.xxx）落到未知模型兜底倍率。
 func resolvePricingModelName(c *gin.Context, meta *util.RelayMeta) string {
 	actual := meta.BillingModelName()
 	origin := meta.OriginModelName

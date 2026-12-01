@@ -895,7 +895,7 @@ func recordProbeLog(channel *model.Channel, res probeResult, scene, source strin
 
 // calcProbeQuota 换算探测消耗的 quota（仅用于日志展示，不扣配额、不累计渠道用量）。
 // 第二个返回值说明倍率来源 —— pendingAdd 的模型基本都不在倍率表里，
-// common.GetModelRatio 对未知模型返回 30，不注明会让看日志的人困惑。
+// common.GetModelRatio 对未知模型返回兜底倍率，不注明会让看日志的人困惑。
 func calcProbeQuota(modelName string, promptTokens, completionTokens int) (int64, string) {
 	if promptTokens+completionTokens == 0 {
 		return 0, ""
