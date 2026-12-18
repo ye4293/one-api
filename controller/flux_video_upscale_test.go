@@ -230,6 +230,9 @@ func TestFluxVideoUpscaleLifecycle(t *testing.T) {
 
 func setupFluxVideoLifecycleDB(t *testing.T) *gorm.DB {
 	t.Helper()
+	oldKey := config.ChannelKeyEncryptionKey
+	config.ChannelKeyEncryptionKey = "0123456789abcdef0123456789abcdef"
+	t.Cleanup(func() { config.ChannelKeyEncryptionKey = oldKey })
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{Logger: gormlogger.Discard})
 	if err != nil {
 		t.Fatal(err)

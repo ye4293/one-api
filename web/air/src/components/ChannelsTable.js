@@ -420,7 +420,7 @@ const ChannelsTable = () => {
       return;
     }
     setSearching(true);
-    const res = await API.get(`/api/channel/search?keyword=${searchKeyword}&group=${searchGroup}&model=${searchModel}`);
+    const res = await API.get(`/api/channel/search?keyword=${encodeURIComponent(searchKeyword)}&group=${searchGroup}&model=${searchModel}`);
     const { success, message, data } = res.data;
     if (success) {
       setChannels(data);

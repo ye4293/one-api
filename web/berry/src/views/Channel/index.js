@@ -70,7 +70,7 @@ export default function ChannelPage() {
       return;
     }
     setSearching(true);
-    const res = await API.get(`/api/channel/search?keyword=${searchKeyword}`);
+    const res = await API.get(`/api/channel/search?keyword=${encodeURIComponent(searchKeyword)}`);
     const { success, message, data } = res.data;
     if (success) {
       setChannels(data);

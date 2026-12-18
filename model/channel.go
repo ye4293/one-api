@@ -46,7 +46,7 @@ var ChannelDisableNotificationChan = make(chan ChannelDisableNotification, 100)
 type Channel struct {
 	Id                 int     `json:"id"`
 	Type               int     `json:"type" gorm:"default:0;index"`
-	Key                string  `json:"key" gorm:"type:mediumtext"`
+	Key                string  `json:"key" gorm:"type:mediumtext;serializer:channel_key"`
 	Status             int     `json:"status" gorm:"default:1"`
 	Name               string  `json:"name" gorm:"index"`
 	Weight             *uint   `json:"weight" gorm:"default:0"`
@@ -376,12 +376,23 @@ func GetAllChannelsForTest(startIdx int, num int, scope string, keyword string, 
 
 func SearchChannelsAndCount(keyword string, status *int, channelType *int, page int, pageSize int) (channels []*Channel, total int64, typeCounts map[int]int64, err error) {
 	keyCol := "`key`"
+	if common.UsingPostgreSQL {
+		keyCol = `"key"`
+	}
+
+	// AES-GCM 使用随机 nonce，不能通过重新加密搜索词得到库中密文。
+	// 先找出解密后匹配的渠道，再与原有 ID、名称、明文/密文等值条件合并。
+	encryptedIDs, err := findChannelsByEncryptedKey(keyword, status)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	condition := "(id = ? OR name LIKE ? OR " + keyCol + " = ? OR id IN ?)"
 
 	// 用于LIKE查询的关键词格式
 	likeKeyword := "%" + keyword + "%"
 
 	// 构建基础查询（不含类型筛选，用于统计）
-	baseQueryForCount := DB.Model(&Channel{}).Where("(id = ? OR name LIKE ? OR "+keyCol+" = ?)", helper.String2Int(keyword), likeKeyword, keyword)
+	baseQueryForCount := DB.Model(&Channel{}).Where(condition, helper.String2Int(keyword), likeKeyword, keyword, encryptedIDs)
 	if status != nil {
 		baseQueryForCount = baseQueryForCount.Where("status = ?", *status)
 	}
@@ -403,7 +414,7 @@ func SearchChannelsAndCount(keyword string, status *int, channelType *int, page 
 	}
 
 	// 构建实际查询（含类型筛选）
-	baseQuery := DB.Model(&Channel{}).Where("(id = ? OR name LIKE ? OR "+keyCol+" = ?)", helper.String2Int(keyword), likeKeyword, keyword)
+	baseQuery := DB.Model(&Channel{}).Where(condition, helper.String2Int(keyword), likeKeyword, keyword, encryptedIDs)
 	if status != nil {
 		baseQuery = baseQuery.Where("status = ?", *status)
 	}
@@ -646,7 +657,9 @@ func (channel *Channel) Update() error {
 	}
 
 	// 重新查询渠道信息，但要保留MultiKeyInfo更新
-	DB.Model(channel).First(channel, "id = ?", channel.Id)
+	if err = DB.Model(channel).First(channel, "id = ?", channel.Id).Error; err != nil {
+		return err
+	}
 
 	// 如果MultiKeyInfo有更新，重新设置并保存
 	if savedMultiKeyInfo.IsMultiKey &&

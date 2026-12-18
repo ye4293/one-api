@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/songquanpeng/one-api/common"
+	"github.com/songquanpeng/one-api/common/config"
 )
 
 func TestChannelJSONKeepsKeyWriteOnly(t *testing.T) {
@@ -44,6 +45,9 @@ func TestChannelJSONKeepsKeyWriteOnly(t *testing.T) {
 }
 
 func TestChannelManagementQueriesOmitKey(t *testing.T) {
+	oldKey := config.ChannelKeyEncryptionKey
+	config.ChannelKeyEncryptionKey = "0123456789abcdef0123456789abcdef"
+	t.Cleanup(func() { config.ChannelKeyEncryptionKey = oldKey })
 	setupChannelFilterDB(t)
 	channel := Channel{
 		Name: "查询测试", Key: "private-key-one\nprivate-key-two", Type: common.ChannelTypeOpenAI,
