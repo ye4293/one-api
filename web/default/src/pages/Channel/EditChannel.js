@@ -82,7 +82,7 @@ const EditChannel = () => {
       if (data.model_mapping !== '') {
         data.model_mapping = JSON.stringify(JSON.parse(data.model_mapping), null, 2);
       }
-      setInputs(data);
+      setInputs({ ...data, key: '' });
       setBasicModels(getChannelModels(data.type));
     } else {
       showError(message);
@@ -156,7 +156,7 @@ const EditChannel = () => {
       showInfo('模型映射必须是合法的 JSON 格式！');
       return;
     }
-    let localInputs = inputs;
+    let localInputs = { ...inputs };
     if (localInputs.base_url && localInputs.base_url.endsWith('/')) {
       localInputs.base_url = localInputs.base_url.slice(0, localInputs.base_url.length - 1);
     }
@@ -170,6 +170,9 @@ const EditChannel = () => {
     localInputs.models = localInputs.models.join(',');
     localInputs.group = localInputs.groups.join(',');
     if (isEdit) {
+      if (!localInputs.key?.trim()) {
+        delete localInputs.key;
+      }
       res = await API.put(`/api/channel/`, { ...localInputs, id: parseInt(channelId) });
     } else {
       res = await API.post(`/api/channel/`, localInputs);
@@ -396,8 +399,8 @@ const EditChannel = () => {
               <Form.TextArea
                 label='密钥'
                 name='key'
-                required
-                placeholder={'请输入密钥，一行一个'}
+                required={!isEdit}
+                placeholder={isEdit ? '留空保留原密钥，填写新密钥则更新' : '请输入密钥，一行一个'}
                 onChange={handleInputChange}
                 value={inputs.key}
                 style={{ minHeight: 150, fontFamily: 'JetBrains Mono, Consolas' }}
@@ -407,8 +410,8 @@ const EditChannel = () => {
               <Form.Input
                 label='密钥'
                 name='key'
-                required
-                placeholder={type2secretPrompt(inputs.type)}
+                required={!isEdit}
+                placeholder={isEdit ? '留空保留原密钥，填写新密钥则更新' : type2secretPrompt(inputs.type)}
                 onChange={handleInputChange}
                 value={inputs.key}
                 autoComplete='new-password'

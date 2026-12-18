@@ -109,7 +109,7 @@ func GetChannel(c *gin.Context) {
 		return
 	}
 
-	channel, err := model.GetChannelById(id, true)
+	channel, err := model.GetChannelById(id, false)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
@@ -410,10 +410,11 @@ func updateChannelFields(target *model.Channel, source *model.Channel, rawBody m
 		}
 	}
 
-	// 直接赋值的字段（允许空值）
-	if _, exists := rawBody["key"]; exists {
+	// 密钥不再回显，编辑时省略或留空均保留已有密钥。
+	if _, exists := rawBody["key"]; exists && strings.TrimSpace(source.Key) != "" {
 		target.Key = source.Key
 	}
+	// 直接赋值的字段（允许空值）
 	if _, exists := rawBody["group"]; exists {
 		target.Group = source.Group
 	}
@@ -833,7 +834,6 @@ func GetChannelKeyDetails(c *gin.Context) {
 
 	var keyDetails []gin.H
 	for _, i := range filteredIndices[startIndex:endIndex] {
-		key := keys[i]
 		status := channel.GetKeyStatus(i)
 		var statusText string
 		switch status {
@@ -855,15 +855,8 @@ func GetChannelKeyDetails(c *gin.Context) {
 			}
 		}
 
-		// 隐藏Key的敏感部分，只显示前4位和后4位
-		maskedKey := key
-		if len(key) > 8 {
-			maskedKey = key[:4] + "..." + key[len(key)-4:]
-		}
-
 		keyDetails = append(keyDetails, gin.H{
 			"index":          i,
-			"key":            maskedKey, // 脱敏后的Key
 			"status":         status,
 			"status_text":    statusText,
 			"balance":        metadata.Balance,
@@ -1288,7 +1281,7 @@ func GetChannelKeyHealthStatus(c *gin.Context) {
 	disabledCount := 0
 	autoDisabledCount := 0
 
-	for i, key := range keys {
+	for i := range keys {
 		status := channel.GetKeyStatus(i)
 		var statusText string
 		switch status {
@@ -1313,15 +1306,8 @@ func GetChannelKeyHealthStatus(c *gin.Context) {
 			}
 		}
 
-		// 脱敏Key
-		maskedKey := key
-		if len(key) > 8 {
-			maskedKey = key[:4] + "***" + key[len(key)-4:]
-		}
-
 		healthStatus[i] = gin.H{
 			"index":        i,
-			"key":          maskedKey,
 			"status":       status,
 			"status_text":  statusText,
 			"usage":        metadata.Usage,

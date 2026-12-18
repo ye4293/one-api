@@ -147,8 +147,9 @@ func isVertexAIAPIKeyMode(cfg model.ChannelConfig, key string) bool {
 
 func fetchVertexAIModelsWithAPIKey(apiKey string) ([]string, error) {
 	// API Key 模式使用 Gemini API 全局端点（所有区域模型相同）
-	apiURL := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models?key=%s&pageSize=1000", apiKey)
-	return fetchVertexAIModelsFromURL(apiURL, "")
+	apiURL := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models?key=%s&pageSize=1000", url.QueryEscape(apiKey))
+	models, err := fetchVertexAIModelsFromURL(apiURL, "")
+	return models, redactChannelKeyError(err, apiKey)
 }
 
 func fetchVertexAIModelsWithServiceAccount(key string, cfg model.ChannelConfig, region string) ([]string, error) {

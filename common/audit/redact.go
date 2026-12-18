@@ -11,7 +11,10 @@ const redactedValue = "***REDACTED***"
 func redactHeaders(h http.Header, redactSet map[string]struct{}) http.Header {
 	out := http.Header{}
 	for k, vs := range h {
-		if _, ok := redactSet[strings.ToLower(k)]; ok {
+		name := strings.ToLower(k)
+		_, configured := redactSet[name]
+		// Gemini 鉴权头必须脱敏，避免自定义配置遗漏渠道密钥。
+		if configured || name == "x-goog-api-key" {
 			out[k] = []string{redactedValue}
 			continue
 		}
@@ -20,6 +23,18 @@ func redactHeaders(h http.Header, redactSet map[string]struct{}) http.Header {
 		out[k] = cp
 	}
 	return out
+}
+
+func redactStoredHeaders(raw string, redactSet map[string]struct{}) string {
+	if raw == "" {
+		return ""
+	}
+	var headers http.Header
+	if err := json.Unmarshal([]byte(raw), &headers); err != nil {
+		// 无法解析时不回退到原文，避免返回未经脱敏的历史请求头。
+		return "{}"
+	}
+	return headersToJSON(redactHeaders(headers, redactSet))
 }
 
 func headersToJSON(h http.Header) string {

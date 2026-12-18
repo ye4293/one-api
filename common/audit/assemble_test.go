@@ -79,3 +79,30 @@ func TestBuildAndSubmitAssembles(t *testing.T) {
 		t.Errorf("应计算耗时")
 	}
 }
+
+func TestBuildAndSubmitRedactsGeminiKey(t *testing.T) {
+	resetForTest()
+	t.Cleanup(resetForTest)
+	pkgConfig = loadConfigEnabledForTest()
+	pkgConfig.redactSet = map[string]struct{}{"authorization": {}}
+	pkgConfig.BodyS3Bucket = ""
+	recordChan = make(chan *AuditRecord, 1)
+	c := newTestCtxAssemble()
+	InitAuditContext(c)
+	headers := http.Header{"x-goog-api-key": {"synthetic-gemini-key"}}
+	SetConvertedHeader(c, headers)
+	BuildAndSubmit(c, FinalizeInput{Start: time.Now(), OrigHeaders: headers, StatusCode: http.StatusOK})
+	select {
+	case record := <-recordChan:
+		for _, raw := range []string{record.OriginalReqHeaders, record.ConvertedReqHeaders} {
+			if strings.Contains(raw, "synthetic-gemini-key") || !strings.Contains(raw, redactedValue) {
+				t.Fatal("新审计记录不得保存明文 Gemini key")
+			}
+		}
+	default:
+		t.Fatal("未生成审计记录")
+	}
+	if headers["x-goog-api-key"][0] != "synthetic-gemini-key" {
+		t.Fatal("生成审计记录不能修改实际请求头")
+	}
+}

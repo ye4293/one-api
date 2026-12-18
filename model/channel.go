@@ -92,6 +92,15 @@ type Channel struct {
 	UnitPrice float64 `json:"unit_price" gorm:"type:decimal(10,6);default:1"`
 }
 
+// MarshalJSON 使渠道密钥仅可写入，不随渠道对象输出；不影响请求绑定和内部鉴权取用。
+func (channel Channel) MarshalJSON() ([]byte, error) {
+	type channelData Channel
+	return json.Marshal(struct {
+		*channelData
+		Key *string `json:"key,omitempty"`
+	}{channelData: (*channelData)(&channel)})
+}
+
 // 多Key聚合信息结构
 type MultiKeyInfo struct {
 	IsMultiKey          bool                `json:"is_multi_key"`           // 是否启用多Key聚合模式
@@ -224,8 +233,8 @@ func GetChannelsAndCount(page int, pageSize int) (channels []*Channel, total int
 	// 计算起始索引，基于page和pageSize。第一页的起始索引为0。
 	offset := (page - 1) * pageSize
 
-	// 获取当前页面的频道列表（包含所有字段，因为只有管理员可以访问）
-	err = DB.Order("id desc").Limit(pageSize).Offset(offset).Find(&channels).Error
+	// 管理列表不读取密钥，多Key统计仍由下方内部逻辑计算。
+	err = DB.Omit("key").Order("id desc").Limit(pageSize).Offset(offset).Find(&channels).Error
 	if err != nil {
 		return nil, total, err
 	}
@@ -411,8 +420,8 @@ func SearchChannelsAndCount(keyword string, status *int, channelType *int, page 
 	// 计算分页的偏移量
 	offset := (page - 1) * pageSize
 
-	// 获取满足条件的频道列表（包含所有字段，因为只有管理员可以访问）
-	err = baseQuery.Order("id DESC").Offset(offset).Limit(pageSize).Find(&channels).Error
+	// 搜索结果不读取密钥，保留原有筛选条件。
+	err = baseQuery.Omit("key").Order("id DESC").Offset(offset).Limit(pageSize).Find(&channels).Error
 	if err != nil {
 		return nil, total, typeCounts, err
 	}

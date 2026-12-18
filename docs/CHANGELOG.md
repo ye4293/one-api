@@ -6,6 +6,17 @@
 
 ---
 
+## 2026-12-18
+
+### fix(channel): 禁止管理接口和审计详情回带渠道密钥
+
+- **分支**: `codex/aes256-gcm`
+- **类型**: fix
+- **涉及文件**: `model/channel.go`、`model/channel_key_response_test.go`、`controller/channel.go`、`controller/channel_key_response_test.go`、`controller/channel-billing.go`、`controller/channel_upstream_fetch_providers.go`、`controller/channel_key_error.go`、`controller/channel_key_error_test.go`、`common/audit/redact.go`、`common/audit/query.go`、`common/audit/redact_test.go`、`common/audit/assemble_test.go`、`common/audit/query_key_response_test.go`、`web/default/src/pages/Channel/EditChannel.js`、`web/berry/src/views/Channel/component/EditModal.js`。
+- **说明**: 渠道列表、详情、更新及多密钥管理响应不再输出 key，编辑时省略或留空密钥保留已有值；仓库内置前端编辑页同步适配。Gemini 审计请求头在写入和读取历史记录时脱敏，Vertex 模型查询与 OpenAISB 余额查询的请求错误移除密钥原文及 URL 编码形式，保留上游鉴权和错误链。独立前端 `ezlinkai-web` 未修改，无数据库迁移。
+- **验证**: 模型整包测试、渠道定向回归、审计整包测试及 `go build ./...`、`go vet ./...` 通过；两个内置前端编辑页通过 JSX 语法检查，未执行完整前端构建。控制器整包的两项用量禁用测试和 Flux 视频放大测试失败均已在修改前基线复现，详见计划。
+- **关联计划**: `docs/plans/2026-12-18-channel-key-response.md`
+
 ## 2026-12-01
 
 ### fix(billing): 未配置价格模型的兜底倍率由 30 改为 1

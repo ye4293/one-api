@@ -31,3 +31,32 @@ func TestHeadersToJSON(t *testing.T) {
 		t.Errorf("应返回 JSON 对象字符串, got %q", s)
 	}
 }
+
+func TestRedactGeminiHeadersWithoutConfiguredRule(t *testing.T) {
+	for _, name := range []string{"x-goog-api-key", "X-Goog-Api-Key", "X-GOOG-API-KEY"} {
+		t.Run(name, func(t *testing.T) {
+			h := http.Header{name: {"synthetic-gemini-key", "second-key"}, "Content-Type": {"application/json"}}
+			out := redactHeaders(h, nil)
+			if len(out[name]) != 1 || out[name][0] != redactedValue {
+				t.Fatal("未配置 Gemini 请求头时也必须脱敏所有值")
+			}
+			if h[name][0] != "synthetic-gemini-key" || len(h[name]) != 2 {
+				t.Fatal("脱敏不能修改上游实际使用的鉴权头")
+			}
+			if out.Get("Content-Type") != "application/json" {
+				t.Fatal("非敏感请求头应保留")
+			}
+		})
+	}
+}
+
+func TestRedactStoredHeadersInvalidData(t *testing.T) {
+	for _, raw := range []string{`{"x-goog-api-key":["synthetic-key"]`, `{"x-goog-api-key":"synthetic-key"}`, `null`} {
+		if got := redactStoredHeaders(raw, nil); got != "{}" {
+			t.Fatal("历史请求头无法解析或为空时应返回空对象")
+		}
+	}
+	if got := redactStoredHeaders("", nil); got != "" {
+		t.Fatal("缺失的历史请求头应保持为空")
+	}
+}

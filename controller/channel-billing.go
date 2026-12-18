@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -133,10 +134,10 @@ func updateChannelCloseAIBalance(channel *model.Channel) (float64, error) {
 }
 
 func updateChannelOpenAISBBalance(channel *model.Channel) (float64, error) {
-	url := fmt.Sprintf("https://api.openai-sb.com/sb-api/user/status?api_key=%s", channel.Key)
-	body, err := GetResponseBody("GET", url, channel, GetAuthHeader(channel.Key))
+	apiURL := fmt.Sprintf("https://api.openai-sb.com/sb-api/user/status?api_key=%s", url.QueryEscape(channel.Key))
+	body, err := GetResponseBody("GET", apiURL, channel, GetAuthHeader(channel.Key))
 	if err != nil {
-		return 0, err
+		return 0, redactChannelKeyError(err, channel.Key)
 	}
 	response := OpenAISBUsageResponse{}
 	err = json.Unmarshal(body, &response)

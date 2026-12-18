@@ -193,11 +193,15 @@ const EditModal = ({ open, channelId, onCancel, onOk }) => {
     const modelsStr = values.models.map((model) => model.id).join(",");
     values.group = values.groups.join(",");
     if (channelId) {
-      res = await API.put(`/api/channel/`, {
+      const updateData = {
         ...values,
         id: parseInt(channelId),
         models: modelsStr,
-      });
+      };
+      if (!updateData.key?.trim()) {
+        delete updateData.key;
+      }
+      res = await API.put(`/api/channel/`, updateData);
     } else {
       res = await API.post(`/api/channel/`, { ...values, models: modelsStr });
     }
@@ -261,7 +265,7 @@ const EditModal = ({ open, channelId, onCancel, onOk }) => {
       data.base_url = data.base_url ?? '';
       data.is_edit = true;
       initChannel(data.type);
-      setInitialInput(data);
+      setInitialInput({ ...data, key: '' });
     } else {
       showError(message);
     }
@@ -618,7 +622,7 @@ const EditModal = ({ open, channelId, onCancel, onOk }) => {
                 ) : (
                   <FormHelperText id="helper-tex-channel-key-label">
                     {" "}
-                    {inputPrompt.key}{" "}
+                    {channelId ? '留空保留原密钥，填写新密钥则更新' : inputPrompt.key}{" "}
                   </FormHelperText>
                 )}
               </FormControl>

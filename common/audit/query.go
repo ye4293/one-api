@@ -130,6 +130,9 @@ func QueryDetail(ctx context.Context, xRequestID string, startTS, endTS int64) (
 	}
 
 	detail := parseAuditDetailRow(result.ResultSet.Rows[1], result.ResultSet.ResultSetMetadata.ColumnInfo)
+	// 历史记录可能早于脱敏规则，读取时也必须保护请求头中的凭据。
+	detail.OriginalReqHeaders = redactStoredHeaders(detail.OriginalReqHeaders, pkgConfig.redactSet)
+	detail.ConvertedReqHeaders = redactStoredHeaders(detail.ConvertedReqHeaders, pkgConfig.redactSet)
 
 	// 若四个 body 字段均为空且配置了 S3，按规则推导 key 尝试拉取
 	if detail.OriginalReqBody == "" && detail.UpstreamResponse == "" &&
