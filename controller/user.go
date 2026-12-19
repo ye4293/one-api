@@ -9,6 +9,7 @@ import (
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"github.com/songquanpeng/one-api/common"
+	"github.com/songquanpeng/one-api/common/auditlog"
 	"github.com/songquanpeng/one-api/common/config"
 	"github.com/songquanpeng/one-api/common/helper"
 	"github.com/songquanpeng/one-api/common/logger"
@@ -52,12 +53,19 @@ func Login(c *gin.Context) {
 	}
 	err = user.ValidateAndFill()
 	if err != nil {
+		auditlog.SetAction(c, "auth.login_failed")
+		auditlog.SetActor(c, 0, username)
+		auditlog.SetSuccess(c, false)
+		auditlog.SetDetail(c, map[string]any{"reason": err.Error()})
 		c.JSON(http.StatusOK, gin.H{
 			"message": err.Error(),
 			"success": false,
 		})
 		return
 	}
+	auditlog.SetAction(c, "auth.login")
+	auditlog.SetActor(c, user.Id, user.Username)
+	auditlog.SetSuccess(c, true)
 	setupLogin(&user, c)
 }
 
@@ -80,6 +88,11 @@ func setLoginSession(user *model.User, c *gin.Context) {
 
 // setup session & cookies and then return user info
 func setupLogin(user *model.User, c *gin.Context) {
+	// 统一记录所有登录入口（密码 / 第三方 OAuth）的成功行为
+	auditlog.SetAction(c, "auth.login")
+	auditlog.SetActor(c, user.Id, user.Username)
+	auditlog.SetSuccess(c, true)
+	auditlog.SetDetail(c, map[string]any{"login_user_id": user.Id, "role": user.Role})
 	session := sessions.Default(c)
 	session.Set("id", user.Id)
 	session.Set("username", user.Username)
@@ -109,6 +122,12 @@ func setupLogin(user *model.User, c *gin.Context) {
 }
 
 func Logout(c *gin.Context) {
+	auditlog.SetAction(c, "auth.logout")
+	if username := c.GetString("username"); username != "" {
+		auditlog.SetActor(c, c.GetInt("id"), username)
+	} else if session := sessions.Default(c); session.Get("username") != nil {
+		auditlog.SetActor(c, session.Get("id").(int), session.Get("username").(string))
+	}
 	session := sessions.Default(c)
 	session.Clear()
 	err := session.Save()
@@ -348,7 +367,11 @@ func GenerateAccessToken(c *gin.Context) {
 		return
 	}
 
+	auditlog.SetAction(c, "user.access_token_regenerate")
+	auditlog.SetResource(c, "user", strconv.Itoa(user.Id))
+	auditlog.SetDetail(c, map[string]any{"username": user.Username})
 	if err := user.Update(false); err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
@@ -457,7 +480,18 @@ func UpdateUser(c *gin.Context) {
 		updatedUser.Password = "" // rollback to what it should be
 	}
 	updatePassword := updatedUser.Password != ""
+	auditlog.SetAction(c, "user.update")
+	auditlog.SetResource(c, "user", strconv.Itoa(updatedUser.Id))
+	auditlog.SetDetail(c, map[string]any{
+		"target_username":  originUser.Username,
+		"role":             updatedUser.Role,
+		"status":           updatedUser.Status,
+		"quota":            updatedUser.Quota,
+		"group":            updatedUser.Group,
+		"password_changed": updatePassword,
+	})
 	if err := updatedUser.Update(updatePassword); err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
@@ -518,7 +552,11 @@ func UpdateSelf(c *gin.Context) {
 		cleanUser.Password = ""
 	}
 	updatePassword := user.Password != ""
+	auditlog.SetAction(c, "user.update_self")
+	auditlog.SetResource(c, "user", strconv.Itoa(cleanUser.Id))
+	auditlog.SetDetail(c, map[string]any{"username": cleanUser.Username, "password_changed": updatePassword})
 	if err := cleanUser.Update(updatePassword); err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
@@ -552,6 +590,9 @@ func BatchDelteUser(c *gin.Context) {
 		})
 		return
 	}
+	auditlog.SetAction(c, "user.batch_delete")
+	auditlog.SetResource(c, "user", "")
+	auditlog.SetDetail(c, map[string]any{"ids": request.Ids})
 	myRole := c.GetInt("role")
 
 	// 对于每个ID，检查当前用户是否有权限删除
@@ -641,8 +682,11 @@ func DeleteSelf(c *gin.Context) {
 		return
 	}
 
+	auditlog.SetAction(c, "user.delete_self")
+	auditlog.SetResource(c, "user", strconv.Itoa(id))
 	err := model.DeleteUserById(id)
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
@@ -690,14 +734,17 @@ func CreateUser(c *gin.Context) {
 		Password:    user.Password,
 		DisplayName: user.DisplayName,
 	}
+	auditlog.SetAction(c, "user.create")
+	auditlog.SetDetail(c, map[string]any{"username": cleanUser.Username, "display_name": cleanUser.DisplayName})
 	if err := cleanUser.Insert(0); err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
 		})
 		return
 	}
-
+	auditlog.SetResource(c, "user", strconv.Itoa(cleanUser.Id))
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
@@ -803,7 +850,11 @@ func ManageUser(c *gin.Context) {
 		user.Role = common.RoleCommonUser
 	}
 
+	auditlog.SetAction(c, "user.manage")
+	auditlog.SetResource(c, "user", strconv.Itoa(user.Id))
+	auditlog.SetDetail(c, map[string]any{"target_username": user.Username, "manage_action": req.Action, "role": user.Role, "status": user.Status})
 	if err := user.Update(false); err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
@@ -845,9 +896,13 @@ func EmailBind(c *gin.Context) {
 		return
 	}
 	user.Email = email
+	auditlog.SetAction(c, "user.email_bind")
+	auditlog.SetResource(c, "user", strconv.Itoa(id))
+	auditlog.SetDetail(c, map[string]any{"email": email})
 	// no need to check if this email already taken, because we have used verification code to check it
 	err = user.Update(false)
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),

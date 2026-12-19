@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/songquanpeng/one-api/common"
+	"github.com/songquanpeng/one-api/common/auditlog"
 	"github.com/songquanpeng/one-api/common/config"
 	"github.com/songquanpeng/one-api/common/message"
 	"github.com/songquanpeng/one-api/model"
@@ -243,9 +244,12 @@ func ResetPassword(c *gin.Context) {
 		})
 		return
 	}
+	auditlog.SetAction(c, "auth.reset_password")
+	auditlog.SetActor(c, 0, req.Email)
 	password := common.GenerateVerificationCode(12)
 	err = model.ResetUserPasswordByEmail(req.Email, password)
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),

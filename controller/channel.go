@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/songquanpeng/one-api/common"
+	"github.com/songquanpeng/one-api/common/auditlog"
 	"github.com/songquanpeng/one-api/common/helper"
 	"github.com/songquanpeng/one-api/common/logger"
 	"github.com/songquanpeng/one-api/model"
@@ -226,12 +227,25 @@ func AddChannel(c *gin.Context) {
 		err = channel.Insert()
 	}
 	if err != nil {
+		auditlog.SetAction(c, "channel.create")
+		auditlog.SetResource(c, "channel", strconv.Itoa(channel.Id))
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
 		})
 		return
 	}
+	auditlog.SetAction(c, "channel.create")
+	auditlog.SetResource(c, "channel", strconv.Itoa(channel.Id))
+	auditlog.SetDetail(c, map[string]any{
+		"name":         channel.Name,
+		"type":         channel.Type,
+		"status":       channel.Status,
+		"model":        channel.Models,
+		"is_multi_key": channel.MultiKeyInfo.IsMultiKey,
+		"key_count":    channel.MultiKeyInfo.KeyCount,
+	})
 	c.JSON(http.StatusOK, gin.H{
 		"success":    true,
 		"message":    "",
@@ -242,8 +256,15 @@ func AddChannel(c *gin.Context) {
 func DeleteChannel(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
 	channel := model.Channel{Id: id}
+	auditlog.SetAction(c, "channel.delete")
+	auditlog.SetResource(c, "channel", strconv.Itoa(id))
+	// 删除前取名称便于审计追溯
+	if existing, getErr := model.GetChannelById(id, true); getErr == nil && existing != nil {
+		auditlog.SetDetail(c, map[string]any{"name": existing.Name, "type": existing.Type})
+	}
 	err := channel.Delete()
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
@@ -275,6 +296,9 @@ func BatchDelteChannel(c *gin.Context) {
 		})
 		return
 	}
+	auditlog.SetAction(c, "channel.batch_delete")
+	auditlog.SetResource(c, "channel", "")
+	auditlog.SetDetail(c, map[string]any{"ids": request.Ids})
 	err := model.BatchDeleteChannel(request.Ids)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -310,6 +334,9 @@ func BatchDisableChannel(c *gin.Context) {
 		})
 		return
 	}
+	auditlog.SetAction(c, "channel.batch_disable")
+	auditlog.SetResource(c, "channel", "")
+	auditlog.SetDetail(c, map[string]any{"ids": request.Ids})
 
 	err := model.BatchUpdateChannelStatus(request.Ids, common.ChannelStatusManuallyDisabled)
 	if err != nil {
@@ -346,6 +373,9 @@ func BatchEnableChannel(c *gin.Context) {
 		})
 		return
 	}
+	auditlog.SetAction(c, "channel.batch_enable")
+	auditlog.SetResource(c, "channel", "")
+	auditlog.SetDetail(c, map[string]any{"ids": request.Ids})
 
 	err := model.BatchUpdateChannelStatus(request.Ids, common.ChannelStatusEnabled)
 	if err != nil {
@@ -363,7 +393,12 @@ func BatchEnableChannel(c *gin.Context) {
 }
 
 func DeleteDisabledChannel(c *gin.Context) {
+	auditlog.SetAction(c, "channel.delete_disabled")
+	auditlog.SetResource(c, "channel", "")
 	rows, err := model.DeleteDisabledChannel()
+	if err == nil {
+		auditlog.SetDetail(c, map[string]any{"deleted_rows": rows})
+	}
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
@@ -666,8 +701,21 @@ func UpdateChannel(c *gin.Context) {
 		updateMultiKeyChannel(c.Request.Context(), &channel, existingChannel, &requestData)
 	}
 
+	changedFields := make([]string, 0, len(rawBody))
+	for k := range rawBody {
+		changedFields = append(changedFields, k)
+	}
+	auditlog.SetAction(c, "channel.update")
+	auditlog.SetResource(c, "channel", strconv.Itoa(channel.Id))
+	auditlog.SetDetail(c, map[string]any{
+		"name":           channel.Name,
+		"type":           channel.Type,
+		"status":         channel.Status,
+		"changed_fields": changedFields,
+	})
 	err = channel.Update()
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
@@ -938,6 +986,9 @@ func BatchImportChannelKeys(c *gin.Context) {
 		return
 	}
 
+	auditlog.SetAction(c, "channel.keys_import")
+	auditlog.SetResource(c, "channel", strconv.Itoa(req.ChannelId))
+	auditlog.SetDetail(c, map[string]any{"channel_name": channel.Name, "imported_count": len(validKeys), "mode": req.Mode})
 	// 执行批量导入
 	mode := model.BatchImportMode(req.Mode)
 	err = channel.BatchImportKeys(validKeys, mode)
@@ -995,8 +1046,12 @@ func ToggleChannelKey(c *gin.Context) {
 		return
 	}
 
+	auditlog.SetAction(c, "channel.key_toggle")
+	auditlog.SetResource(c, "channel", strconv.Itoa(req.ChannelId))
+	auditlog.SetDetail(c, map[string]any{"channel_name": channel.Name, "key_index": *req.KeyIndex, "enabled": req.Enabled})
 	err = channel.ToggleKeyStatus(*req.KeyIndex, req.Enabled)
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": "Failed to toggle key status: " + err.Error(),
@@ -1051,8 +1106,12 @@ func BatchToggleChannelKeys(c *gin.Context) {
 		return
 	}
 
+	auditlog.SetAction(c, "channel.keys_batch_toggle")
+	auditlog.SetResource(c, "channel", strconv.Itoa(req.ChannelId))
+	auditlog.SetDetail(c, map[string]any{"channel_name": channel.Name, "key_indices": req.KeyIndices, "enabled": req.Enabled})
 	err = channel.BatchToggleKeyStatus(req.KeyIndices, req.Enabled)
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": "Failed to batch toggle keys: " + err.Error(),
@@ -1099,8 +1158,12 @@ func ToggleChannelKeysByBatch(c *gin.Context) {
 		return
 	}
 
+	auditlog.SetAction(c, "channel.keys_batch_toggle")
+	auditlog.SetResource(c, "channel", strconv.Itoa(req.ChannelId))
+	auditlog.SetDetail(c, map[string]any{"channel_name": channel.Name, "batch_id": req.BatchId, "enabled": req.Enabled})
 	err = channel.ToggleKeysByBatch(req.BatchId, req.Enabled)
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": "Failed to toggle keys by batch: " + err.Error(),
@@ -1158,8 +1221,12 @@ func UpdateChannelMultiKeySettings(c *gin.Context) {
 		channel.MultiKeyInfo.PollingIndex = 0
 	}
 
+	auditlog.SetAction(c, "channel.multi_key_settings_update")
+	auditlog.SetResource(c, "channel", strconv.Itoa(req.ChannelId))
+	auditlog.SetDetail(c, map[string]any{"channel_name": channel.Name, "is_multi_key": req.IsMultiKey, "key_selection_mode": req.KeySelectionMode})
 	err = channel.Update()
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": "Failed to update channel settings: " + err.Error(),
@@ -1220,6 +1287,9 @@ func RetryChannelKey(c *gin.Context) {
 		return
 	}
 
+	auditlog.SetAction(c, "channel.key_retry")
+	auditlog.SetResource(c, "channel", strconv.Itoa(req.ChannelId))
+	auditlog.SetDetail(c, map[string]any{"channel_name": channel.Name, "key_index": *req.KeyIndex})
 	// 重新启用该Key
 	err = channel.ToggleKeyStatus(*req.KeyIndex, true)
 	if err != nil {
@@ -1414,6 +1484,9 @@ func FixMultiKeyChannelStatus(c *gin.Context) {
 		return
 	}
 
+	auditlog.SetAction(c, "channel.multi_key_fix_status")
+	auditlog.SetResource(c, "channel", strconv.Itoa(params.Id))
+	auditlog.SetDetail(c, map[string]any{"channel_name": channel.Name})
 	err = channel.FixMultiKeyStatus()
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
@@ -1458,6 +1531,9 @@ func DeleteDisabledKeys(c *gin.Context) {
 		return
 	}
 
+	auditlog.SetAction(c, "channel.keys_delete_disabled")
+	auditlog.SetResource(c, "channel", strconv.Itoa(params.Id))
+	auditlog.SetDetail(c, map[string]any{"channel_name": channel.Name})
 	err = channel.DeleteDisabledKeys()
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
@@ -1517,15 +1593,20 @@ func CopyChannel(c *gin.Context) {
 		newChannel.MultiKeyInfo.PollingIndex = 0
 	}
 
+	auditlog.SetAction(c, "channel.copy")
+	auditlog.SetResource(c, "channel", strconv.Itoa(originChannel.Id))
+	auditlog.SetDetail(c, map[string]any{"origin_name": originChannel.Name, "new_name": newChannel.Name})
 	// 插入新渠道
 	err = newChannel.Insert()
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": "Failed to copy channel: " + err.Error(),
 		})
 		return
 	}
+	auditlog.SetDetail(c, map[string]any{"new_channel_id": newChannel.Id})
 
 	logger.Info(c.Request.Context(), fmt.Sprintf("Copied channel %d (%s) to new channel %d (%s)", originChannel.Id, originChannel.Name, newChannel.Id, newChannel.Name))
 
@@ -1560,6 +1641,9 @@ func ClearChannelQuota(c *gin.Context) {
 		return
 	}
 
+	auditlog.SetAction(c, "channel.clear_quota")
+	auditlog.SetResource(c, "channel", strconv.Itoa(channel.Id))
+	auditlog.SetDetail(c, map[string]any{"channel_name": channel.Name})
 	// 清空使用配额
 	err = channel.ClearUsedQuota()
 	if err != nil {

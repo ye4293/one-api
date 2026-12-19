@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-19
+
+### feat(audit): 用户行为审计日志（登录/渠道/AccessToken/用户管理）
+- **分支**: `main`
+- **类型**: feat
+- **涉及文件**: `model/audit_log.go`、`model/main.go`、`common/auditlog/auditlog.go`、`middleware/behavior_audit.go`、`router/api-router.go`、`controller/user.go`、`controller/token.go`、`controller/channel.go`、`controller/misc.go`、`controller/audit_log.go`
+- **说明**: 新增 `user_audit_logs` 表与 `/api` 行为审计兜底中间件（仅记录写操作与登录/登出），并在登录、OAuth、注册、重置密码、渠道增删改/启停/多 Key/复制/清额度、AccessToken 增删改、用户管理等 handler 写入语义化 action；敏感字段（password、key、token 等）统一脱敏/Mask。新增 `/api/audit/events`（管理员）与 `/api/audit/events/self`（本人）查询接口。
+- **验证**: `go build ./... && go vet ./...` 通过。
+- **关联计划**: `docs/plans/2026-12-19-user-behavior-audit-log.md`
+
 ## 2026-12-18
 
 ### fix(channel): 禁止管理接口和审计详情回带渠道密钥

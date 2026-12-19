@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/songquanpeng/one-api/common"
+	"github.com/songquanpeng/one-api/common/auditlog"
 	"github.com/songquanpeng/one-api/common/helper"
 	"github.com/songquanpeng/one-api/common/logger"
 	"github.com/songquanpeng/one-api/model"
@@ -169,12 +170,23 @@ func AddToken(c *gin.Context) {
 	err = cleanToken.Insert()
 	if err != nil {
 		logger.Error(c.Request.Context(), "failed to create token: "+err.Error())
+		auditlog.SetAction(c, "token.create")
+		auditlog.SetResource(c, "token", strconv.Itoa(cleanToken.Id))
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
 		})
 		return
 	}
+	auditlog.SetAction(c, "token.create")
+	auditlog.SetResource(c, "token", strconv.Itoa(cleanToken.Id))
+	auditlog.SetDetail(c, map[string]any{
+		"token_name":      cleanToken.Name,
+		"expired_time":    cleanToken.ExpiredTime,
+		"remain_quota":    cleanToken.RemainQuota,
+		"unlimited_quota": cleanToken.UnlimitedQuota,
+	})
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
@@ -205,8 +217,12 @@ func BatchDeleteToken(c *gin.Context) {
 
 	// 假设 userId 是从上下文中获取的当前用户ID
 	userId := c.GetInt("id")
+	auditlog.SetAction(c, "token.batch_delete")
+	auditlog.SetResource(c, "token", "")
+	auditlog.SetDetail(c, map[string]any{"ids": request.Ids})
 	err := model.DeleteTokensByIds(request.Ids, userId)
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
@@ -223,8 +239,11 @@ func BatchDeleteToken(c *gin.Context) {
 func DeleteToken(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
 	userId := c.GetInt("id")
+	auditlog.SetAction(c, "token.delete")
+	auditlog.SetResource(c, "token", strconv.Itoa(id))
 	err := model.DeleteTokenById(id, userId)
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),
@@ -344,8 +363,19 @@ func UpdateToken(c *gin.Context) {
 			}
 		}
 	}
+	auditlog.SetAction(c, "token.update")
+	auditlog.SetResource(c, "token", strconv.Itoa(cleanToken.Id))
+	auditlog.SetDetail(c, map[string]any{
+		"token_name":      cleanToken.Name,
+		"status":          cleanToken.Status,
+		"expired_time":    cleanToken.ExpiredTime,
+		"remain_quota":    cleanToken.RemainQuota,
+		"unlimited_quota": cleanToken.UnlimitedQuota,
+		"status_only":     tokenupdate.StatusOnly != nil && *tokenupdate.StatusOnly,
+	})
 	err = cleanToken.Update()
 	if err != nil {
+		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": err.Error(),

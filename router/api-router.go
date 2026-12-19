@@ -13,6 +13,7 @@ func SetApiRouter(router *gin.Engine) {
 	apiRouter := router.Group("/api")
 	apiRouter.Use(gzip.Gzip(gzip.DefaultCompression))
 	apiRouter.Use(middleware.GlobalAPIRateLimit())
+	apiRouter.Use(middleware.BehaviorAudit())
 	{
 		apiRouter.GET("/status", controller.GetStatus)
 		apiRouter.GET("/models", middleware.UserAuth(), controller.DashboardListModels)
@@ -221,6 +222,13 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			auditRoute.GET("/logs", controller.GetAuditLogs)
 			auditRoute.GET("/detail", controller.GetAuditDetail)
+			auditRoute.GET("/events", controller.GetUserAuditLogs)
+			auditRoute.GET("/events/:id", controller.GetUserAuditLogDetail)
+		}
+		auditEventsSelfRoute := apiRouter.Group("/audit/events/self")
+		auditEventsSelfRoute.Use(middleware.UserAuth())
+		{
+			auditEventsSelfRoute.GET("/", controller.GetSelfAuditLogs)
 		}
 	}
 	cryptoaiRoute := apiRouter.Group("/")
