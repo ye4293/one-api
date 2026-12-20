@@ -13,6 +13,7 @@ func SetApiRouter(router *gin.Engine) {
 	apiRouter := router.Group("/api")
 	apiRouter.Use(gzip.Gzip(gzip.DefaultCompression))
 	apiRouter.Use(middleware.GlobalAPIRateLimit())
+	apiRouter.Use(middleware.CSRFProtect())
 	apiRouter.Use(middleware.BehaviorAudit())
 	{
 		apiRouter.GET("/status", controller.GetStatus)
@@ -41,7 +42,11 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			userRoute.POST("/register", middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.Register)
 			userRoute.POST("/login", middleware.CriticalRateLimit(), controller.Login)
+			userRoute.POST("/logout", controller.Logout)
 			userRoute.GET("/logout", controller.Logout)
+			userRoute.POST("/mfa/setup", middleware.CriticalRateLimit(), controller.MfaSetup)
+			userRoute.POST("/mfa/enable", middleware.CriticalRateLimit(), controller.MfaEnable)
+			userRoute.POST("/mfa/verify", middleware.CriticalRateLimit(), controller.MfaVerify)
 			userRoute.POST("/epay/notify", controller.EpayNotify)
 			userRoute.GET("/epay/notify", controller.EpayNotify)
 
@@ -51,7 +56,8 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/self", controller.GetSelf)
 				selfRoute.PUT("/self", controller.UpdateSelf)
 				selfRoute.DELETE("/self", controller.DeleteSelf)
-				selfRoute.GET("/token", controller.GenerateAccessToken)
+				selfRoute.POST("/reauth", middleware.CriticalRateLimit(), controller.Reauth)
+				selfRoute.POST("/token", middleware.RequireStepUp(), controller.GenerateAccessToken)
 				selfRoute.GET("/aff", controller.GetAffCode)
 				selfRoute.POST("/topup", controller.TopUp)
 				selfRoute.GET("/topup/info", controller.GetEpayTopUpInfo)
@@ -63,7 +69,7 @@ func SetApiRouter(router *gin.Engine) {
 			}
 
 			adminRoute := userRoute.Group("/")
-			adminRoute.Use(middleware.AdminAuth())
+			adminRoute.Use(middleware.AdminAuth(), middleware.RequireStepUpForWrite())
 			{
 				adminRoute.GET("/", controller.GetAllUsers)
 				adminRoute.GET("/search", controller.SearchUsers)
@@ -78,7 +84,7 @@ func SetApiRouter(router *gin.Engine) {
 			}
 		}
 		optionRoute := apiRouter.Group("/option")
-		optionRoute.Use(middleware.RootAuth())
+		optionRoute.Use(middleware.RootAuth(), middleware.RequireStepUpForWrite())
 		{
 			optionRoute.GET("/", controller.GetOptions)
 			optionRoute.PUT("/", controller.UpdateOption)
@@ -92,7 +98,7 @@ func SetApiRouter(router *gin.Engine) {
 
 		// 模型价格管理相关路由（需要管理员权限）
 		pricingRoute := apiRouter.Group("/pricing")
-		pricingRoute.Use(middleware.AdminAuth())
+		pricingRoute.Use(middleware.AdminAuth(), middleware.RequireStepUpForWrite())
 		{
 			pricingRoute.GET("/models", controller.GetModelPrices)              // 获取所有模型价格信息
 			pricingRoute.GET("/unset", controller.GetUnsetRatioModels)          // 获取未设置倍率的模型
@@ -102,7 +108,7 @@ func SetApiRouter(router *gin.Engine) {
 
 		// 测试通知相关路由（需要管理员权限）
 		testRoute := apiRouter.Group("/test")
-		testRoute.Use(middleware.AdminAuth())
+		testRoute.Use(middleware.AdminAuth(), middleware.RequireStepUpForWrite())
 		{
 			testRoute.POST("/smtp", controller.TestSMTP)
 			testRoute.POST("/feishu", controller.TestFeishuWebhook)
@@ -110,7 +116,7 @@ func SetApiRouter(router *gin.Engine) {
 
 		// 分组等级配置管理路由（需要管理员权限）
 		groupConfigRoute := apiRouter.Group("/group-config")
-		groupConfigRoute.Use(middleware.AdminAuth())
+		groupConfigRoute.Use(middleware.AdminAuth(), middleware.RequireStepUpForWrite())
 		{
 			groupConfigRoute.GET("/", controller.GetAllGroupConfigs)
 			groupConfigRoute.POST("/", controller.CreateGroupConfigHandler)
@@ -119,7 +125,7 @@ func SetApiRouter(router *gin.Engine) {
 		}
 
 		channelRoute := apiRouter.Group("/channel")
-		channelRoute.Use(middleware.AdminAuth())
+		channelRoute.Use(middleware.AdminAuth(), middleware.RequireStepUpForWrite())
 		{
 			channelRoute.GET("/", controller.GetAllChannels)
 			channelRoute.GET("/search", controller.SearchChannels)
@@ -168,7 +174,7 @@ func SetApiRouter(router *gin.Engine) {
 			channelRoute.POST("/upstream_updates/probe", controller.ProbeChannelUpstreamModels)
 		}
 		affinityRoute := apiRouter.Group("/affinity")
-		affinityRoute.Use(middleware.AdminAuth())
+		affinityRoute.Use(middleware.AdminAuth(), middleware.RequireStepUpForWrite())
 		{
 			affinityRoute.GET("/config", controller.GetAffinityConfig)
 			affinityRoute.PUT("/config", controller.UpdateAffinityConfig)
@@ -176,7 +182,7 @@ func SetApiRouter(router *gin.Engine) {
 			affinityRoute.DELETE("/cache", controller.ClearAffinityCache)
 		}
 		tokenRoute := apiRouter.Group("/token")
-		tokenRoute.Use(middleware.UserAuth())
+		tokenRoute.Use(middleware.UserAuth(), middleware.RequireStepUpForWrite())
 		{
 			tokenRoute.GET("/", controller.GetAllTokens)
 			tokenRoute.GET("/search", controller.SearchTokens)
@@ -187,7 +193,7 @@ func SetApiRouter(router *gin.Engine) {
 			tokenRoute.DELETE("/:id", controller.DeleteToken)
 		}
 		redemptionRoute := apiRouter.Group("/redemption")
-		redemptionRoute.Use(middleware.AdminAuth())
+		redemptionRoute.Use(middleware.AdminAuth(), middleware.RequireStepUpForWrite())
 		{
 			redemptionRoute.GET("/", controller.GetAllRedemptions)
 			redemptionRoute.GET("/search", controller.SearchRedemptions)

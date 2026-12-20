@@ -8,6 +8,15 @@
 
 ## 2026-12-20
 
+### fix(security): 服务端会话、MFA 与敏感操作 step-up 加固
+- **分支**: `fix/session-reauth-mfa-hardening`
+- **类型**: fix
+- **涉及文件**: `model/user_session.go`、`model/user.go`、`model/main.go`、`common/totp.go`、`common/init.go`、`controller/security.go`、`controller/user.go`、`controller/github.go`、`controller/google.go`、`middleware/auth.go`、`middleware/stepup.go`、`middleware/security.go`、`middleware/cors.go`、`middleware/auth_test.go`、`main.go`、`router/api-router.go`、`controller/social_login_security_test.go`
+- **说明**: 管理认证迁移到服务端可吊销会话（`user_sessions` 表，Cookie `oneapi_sid` 或 Bearer session token），管理员空闲 30 分钟 / 绝对 8 小时，普通用户空闲 2 小时 / 绝对 24 小时；停用永久 AccessToken 管理认证，登录与 `/api/user/self` 不再下发 `access_token`，`/api/user/token` 改为 POST 且需 step-up；新增 TOTP MFA（管理员强制绑定）与 5 分钟 step-up 窗口，覆盖改密、生成管理 Token、API Key 创建/修改、管理员写操作；改密需旧密码 + step-up，改密/重置/禁用/删除时吊销会话并轮换 access_token；Cookie 加 HttpOnly + SameSite=Lax（生产 `COOKIE_SECURE=true` 启用 Secure），CORS 改白名单、Cookie 会话校验 Origin/Referer、补安全响应头，弱 `SESSION_SECRET` 启动即退出。前端 ezlinkai-web 同步改为保存 `session_token`、登录页 TOTP 输入、MFA 拦截页、改密旧密码 + reauth、新增 `/api/user/reauth` 与 `/api/user/mfa/*` 代理。
+- **遗留**: 前端 NextAuth JWT 仍为 30 天，后端会话失效后前端收到 401 不会自动登出，需后续补全局 401 处理。
+- **验证**: `go build ./... && go vet ./...` 通过；`go test ./middleware` 通过（含静态 AccessToken 拒绝、会话吊销、step-up 测试）；前端 `tsc --noEmit` 通过。`go test ./model` 的 `WindowConfigurable` 与 controller 的 `TestEvaluateUsageBasedChannelDisable_SingleChannelTriggered`、`TestFluxVideoUpscaleLifecycle` 在干净基线同样失败，属既有时间敏感测试问题。
+- **关联计划**: `docs/plans/2026-12-20-session-reauth-mfa-hardening.md`
+
 ### fix(security): 会话凭据指纹、SSRF 防护与遗留登录入口下线（入侵事件后续加固）
 - **分支**: `fix/security-hardening`
 - **类型**: fix

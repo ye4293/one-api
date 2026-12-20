@@ -20,27 +20,29 @@ import (
 // User if you add sensitive fields, don't forget to clean them in setupLogin function.
 // Otherwise, the sensitive information will be saved on local storage in plain text!
 type User struct {
-	Id                      int    `json:"id"`
-	Username                string `json:"username" gorm:"unique;index" validate:"max=12"`
-	Password                string `json:"password" gorm:"not null;" validate:"min=8,max=20"`
-	DisplayName             string `json:"display_name" gorm:"index" validate:"max=20"`
-	Role                    int    `json:"role" gorm:"type:int;default:1"`   // admin, util
-	Status                  int    `json:"status" gorm:"type:int;default:1"` // enabled, disabled
-	Email                   string `json:"email" gorm:"index" validate:"max=50"`
-	GitHubId                string `json:"github_id" gorm:"column:github_id;index"`
-	GoogleId                string `json:"google_id" gorm:"column:google_id;index"`
-	WeChatId                string `json:"wechat_id" gorm:"column:wechat_id;index"`
-	VerificationCode        string `json:"verification_code" gorm:"-:all"`                                    // this field is only for Email verification, don't save it to database!
-	AccessToken             string `json:"access_token" gorm:"type:char(32);column:access_token;uniqueIndex"` // this token is for system management
-	Quota                   int64  `json:"quota" gorm:"type:int;default:0"`
-	UsedQuota               int64  `json:"used_quota" gorm:"type:int;default:0;column:used_quota"` // used quota
-	RequestCount            int    `json:"request_count" gorm:"type:int;default:0;"`               // request number
-	Group                   string `json:"group" gorm:"type:varchar(32);default:'Lv1"`
-	AffCode                 string `json:"aff_code" gorm:"type:varchar(32);column:aff_code;uniqueIndex"`
-	InviterId               int    `json:"inviter_id" gorm:"type:int;column:inviter_id;index"`
-	UserRemindThreshold     int64  `json:"user_remind_threshold"`
-	UserLastNoticeTime int64 `json:"user_last_notice_time" gorm:"default:0"`
-	ChannelRatios           string `json:"channel_ratios" gorm:"type:text"`
+	Id                  int    `json:"id"`
+	Username            string `json:"username" gorm:"unique;index" validate:"max=12"`
+	Password            string `json:"password" gorm:"not null;" validate:"min=8,max=20"`
+	DisplayName         string `json:"display_name" gorm:"index" validate:"max=20"`
+	Role                int    `json:"role" gorm:"type:int;default:1"`   // admin, util
+	Status              int    `json:"status" gorm:"type:int;default:1"` // enabled, disabled
+	Email               string `json:"email" gorm:"index" validate:"max=50"`
+	GitHubId            string `json:"github_id" gorm:"column:github_id;index"`
+	GoogleId            string `json:"google_id" gorm:"column:google_id;index"`
+	WeChatId            string `json:"wechat_id" gorm:"column:wechat_id;index"`
+	VerificationCode    string `json:"verification_code" gorm:"-:all"`                         // this field is only for Email verification, don't save it to database!
+	AccessToken         string `json:"-" gorm:"type:char(32);column:access_token;uniqueIndex"` // legacy management token, never returned
+	TotpSecret          string `json:"-" gorm:"type:varchar(64);column:totp_secret"`
+	TotpEnabled         bool   `json:"totp_enabled" gorm:"default:false;column:totp_enabled"`
+	Quota               int64  `json:"quota" gorm:"type:int;default:0"`
+	UsedQuota           int64  `json:"used_quota" gorm:"type:int;default:0;column:used_quota"` // used quota
+	RequestCount        int    `json:"request_count" gorm:"type:int;default:0;"`               // request number
+	Group               string `json:"group" gorm:"type:varchar(32);default:'Lv1"`
+	AffCode             string `json:"aff_code" gorm:"type:varchar(32);column:aff_code;uniqueIndex"`
+	InviterId           int    `json:"inviter_id" gorm:"type:int;column:inviter_id;index"`
+	UserRemindThreshold int64  `json:"user_remind_threshold"`
+	UserLastNoticeTime  int64  `json:"user_last_notice_time" gorm:"default:0"`
+	ChannelRatios       string `json:"channel_ratios" gorm:"type:text"`
 }
 
 // GetChannelRatiosMap 解析 ChannelRatios JSON 为 map[channelType]ratio。
@@ -252,6 +254,10 @@ func DeleteUsersByIds(ids []int) error {
 	if result.Error != nil {
 		return result.Error
 	}
+	for _, id := range ids {
+		blacklist.BanUser(id)
+		_ = RevokeUserSessions(id, 0)
+	}
 
 	// 如果你需要检查是否所有的用户都被成功删除（比如有些ID可能不存在），你可以检查result.RowsAffected
 	if result.RowsAffected != int64(len(ids)) {
@@ -302,6 +308,7 @@ func (user *User) Update(updatePassword bool) error {
 	}
 	if user.Status == common.UserStatusDisabled {
 		blacklist.BanUser(user.Id)
+		_ = RevokeUserSessions(user.Id, 0)
 	} else if user.Status == common.UserStatusEnabled {
 		blacklist.UnbanUser(user.Id)
 	}
@@ -314,6 +321,7 @@ func (user *User) Delete() error {
 		return errors.New("id 为空！")
 	}
 	blacklist.BanUser(user.Id)
+	_ = RevokeUserSessions(user.Id, 0)
 	user.Username = fmt.Sprintf("deleted_%s", helper.GetUUID())
 	user.Status = common.UserStatusDeleted
 	err := DB.Model(user).Updates(user).Error
@@ -420,8 +428,18 @@ func ResetUserPasswordByEmail(email string, password string) error {
 	if err != nil {
 		return err
 	}
-	err = DB.Model(&User{}).Where("email = ?", email).Update("password", hashedPassword).Error
-	return err
+	err = DB.Model(&User{}).Where("email = ?", email).Updates(map[string]any{
+		"password":     hashedPassword,
+		"access_token": helper.GetUUID(),
+	}).Error
+	if err != nil {
+		return err
+	}
+	var u User
+	if DB.Where("email = ?", email).First(&u).Error == nil {
+		_ = RevokeUserSessions(u.Id, 0)
+	}
+	return nil
 }
 
 func IsAdmin(userId int) bool {
@@ -449,7 +467,12 @@ func IsUserEnabled(userId int) (bool, error) {
 	return user.Status == common.UserStatusEnabled, nil
 }
 
+// ValidateAccessToken 已停用：管理认证只接受服务端会话。保留函数仅用于兼容测试/旧调用，直接返回 nil。
 func ValidateAccessToken(token string) (user *User) {
+	return nil
+}
+
+func validateLegacyAccessTokenDisabled(token string) (user *User) {
 	if token == "" {
 		return nil
 	}

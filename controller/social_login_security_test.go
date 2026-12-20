@@ -37,7 +37,7 @@ func socialSecurityDB(t *testing.T) *gorm.DB {
 	old := model.DB
 	model.DB = db
 	t.Cleanup(func() { model.DB = old; _ = conn.Close() })
-	if err := db.AutoMigrate(&model.User{}, &model.Option{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Option{}, &model.UserSession{}); err != nil {
 		t.Fatal(err)
 	}
 	return db

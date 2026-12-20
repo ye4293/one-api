@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
@@ -13,12 +15,14 @@ import (
 	"github.com/songquanpeng/one-api/common/config"
 	"github.com/songquanpeng/one-api/common/helper"
 	"github.com/songquanpeng/one-api/common/logger"
+	"github.com/songquanpeng/one-api/middleware"
 	"github.com/songquanpeng/one-api/model"
 )
 
 type LoginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	TotpCode string `json:"totp_code"`
 }
 
 func Login(c *gin.Context) {
@@ -63,94 +67,130 @@ func Login(c *gin.Context) {
 		})
 		return
 	}
+	// 管理员或已启用 MFA 的账号：先完成 TOTP 校验再建立正式会话。
+	// 管理员尚未绑定 MFA 时，允许密码通过后进入受限的待绑定会话（setupLogin 会标记 pending）。
+	requireMFA := user.Role >= common.RoleAdminUser || user.TotpEnabled
+	if requireMFA && user.TotpEnabled {
+		if loginRequest.TotpCode == "" {
+			auditlog.SetAction(c, "auth.login_mfa_required")
+			auditlog.SetActor(c, user.Id, user.Username)
+			auditlog.SetSuccess(c, false)
+			c.JSON(http.StatusOK, gin.H{
+				"success":      false,
+				"message":      "请输入 MFA 验证码",
+				"mfa_required": true,
+			})
+			return
+		}
+		if !common.VerifyTOTP(user.TotpSecret, loginRequest.TotpCode) {
+			auditlog.SetAction(c, "auth.login_failed")
+			auditlog.SetActor(c, user.Id, user.Username)
+			auditlog.SetSuccess(c, false)
+			auditlog.SetDetail(c, map[string]any{"reason": "mfa_failed"})
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "MFA 验证码错误"})
+			return
+		}
+	}
+	c.Set("mfa_verified", true)
 	auditlog.SetAction(c, "auth.login")
 	auditlog.SetActor(c, user.Id, user.Username)
 	auditlog.SetSuccess(c, true)
 	setupLogin(&user, c)
 }
 
-// sessionCredentialSigKey 与 middleware 中的常量保持一致。
-const sessionCredentialSigKey = "cred_sig"
+// sessionCookieAge 是 Cookie 的 Max-Age；实际有效性仍由服务端会话表的空闲/绝对超时决定。
+const sessionCookieAge = model.SessionAbsSecondsUser
 
-// refreshSessionCredentialSig 在凭据变更（改密/换 access_token）后刷新当前会话指纹，
-// 使旧会话立即失效而当前会话继续可用。
-func refreshSessionCredentialSig(user *model.User, c *gin.Context) {
-	session := sessions.Default(c)
-	session.Set(sessionCredentialSigKey, model.SessionCredentialSig(user))
-	_ = session.Save()
+// setSessionCookie 写入 HttpOnly + SameSite=Lax 的会话 Cookie（生产环境加 Secure）。
+func setSessionCookie(c *gin.Context, token string, admin bool) {
+	age := sessionCookieAge
+	if admin {
+		age = model.SessionAbsSecondsAdmin
+	}
+	secure := c.Request.TLS != nil || config.ServerAddress[:min(8, len(config.ServerAddress))] == "https://" || os.Getenv("COOKIE_SECURE") == "true"
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(middleware.SessionCookieName, token, age, "/api", "", secure, true)
 }
 
-// only setup session & cookies
-func setLoginSession(user *model.User, c *gin.Context) {
-	session := sessions.Default(c)
-	session.Set("id", user.Id)
-	session.Set("username", user.Username)
-	session.Set("role", user.Role)
-	session.Set("status", user.Status)
-	session.Set(sessionCredentialSigKey, model.SessionCredentialSig(user))
-	err := session.Save()
+func clearSessionCookie(c *gin.Context) {
+	secure := c.Request.TLS != nil || os.Getenv("COOKIE_SECURE") == "true"
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(middleware.SessionCookieName, "", -1, "/api", "", secure, true)
+}
+
+// currentSessionToken 提取当前请求携带的会话 token。
+func currentSessionToken(c *gin.Context) string {
+	if auth := c.GetHeader("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+		return strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+	}
+	if token, err := c.Cookie(middleware.SessionCookieName); err == nil {
+		return token
+	}
+	return ""
+}
+
+// setupLogin 完成登录：管理员必须已启用 MFA，否则返回 pending 会话等待绑定/验证。
+func setupLogin(user *model.User, c *gin.Context) {
+	// 清理旧的 Cookie 会话
+	if old := sessions.Default(c); old.Get("username") != nil {
+		old.Clear()
+		_ = old.Save()
+	}
+	isAdmin := user.Role >= common.RoleAdminUser
+	// 管理员未绑定 TOTP 时必须先完成绑定；已启用 TOTP 的账号若经 OAuth 登录也需补验。
+	pendingMFA := (isAdmin && !user.TotpEnabled) || (user.TotpEnabled && !c.GetBool("mfa_verified"))
+	token, _, err := model.CreateUserSession(user, c.ClientIP(), c.Request.UserAgent(), pendingMFA, false)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Unable to save session information, please try again",
-			"success": false,
-		})
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "会话创建失败"})
 		return
 	}
-}
-
-// setup session & cookies and then return user info
-func setupLogin(user *model.User, c *gin.Context) {
-	// 统一记录所有登录入口（密码 / 第三方 OAuth）的成功行为
+	setSessionCookie(c, token, isAdmin)
 	auditlog.SetAction(c, "auth.login")
 	auditlog.SetActor(c, user.Id, user.Username)
 	auditlog.SetSuccess(c, true)
-	auditlog.SetDetail(c, map[string]any{"login_user_id": user.Id, "role": user.Role})
-	session := sessions.Default(c)
-	session.Set("id", user.Id)
-	session.Set("username", user.Username)
-	session.Set("role", user.Role)
-	session.Set("status", user.Status)
-	session.Set(sessionCredentialSigKey, model.SessionCredentialSig(user))
-	err := session.Save()
-	if err != nil {
+	auditlog.SetDetail(c, map[string]any{"login_user_id": user.Id, "role": user.Role, "mfa_pending": pendingMFA})
+	if pendingMFA {
 		c.JSON(http.StatusOK, gin.H{
-			"message": "Unable to save session information, please try again",
-			"success": false,
+			"success": true,
+			"message": "",
+			"data": gin.H{
+				"id":                 user.Id,
+				"username":           user.Username,
+				"display_name":       user.DisplayName,
+				"email":              user.Email,
+				"role":               user.Role,
+				"session_token":      token,
+				"mfa_required":       true,
+				"mfa_setup_required": !user.TotpEnabled,
+			},
 		})
 		return
-	}
-	cleanUser := model.User{
-		Id:          user.Id,
-		Username:    user.Username,
-		DisplayName: user.DisplayName,
-		Role:        user.Role,
-		Status:      user.Status,
-		AccessToken: user.AccessToken,
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"message": "",
 		"success": true,
-		"data":    cleanUser,
+		"data": gin.H{
+			"id":            user.Id,
+			"username":      user.Username,
+			"display_name":  user.DisplayName,
+			"email":         user.Email,
+			"role":          user.Role,
+			"session_token": token,
+		},
 	})
 }
 
+// Logout 吊销服务端会话并清除 Cookie。无有效会话时直接返回 success。
 func Logout(c *gin.Context) {
 	auditlog.SetAction(c, "auth.logout")
-	if username := c.GetString("username"); username != "" {
-		auditlog.SetActor(c, c.GetInt("id"), username)
-	} else if session := sessions.Default(c); session.Get("username") != nil {
-		auditlog.SetActor(c, session.Get("id").(int), session.Get("username").(string))
+	if token := currentSessionToken(c); token != "" {
+		if sess, user, err := model.ValidateUserSession(token, true); err == nil {
+			auditlog.SetActor(c, user.Id, user.Username)
+			_ = model.RevokeSession(sess.Id)
+		}
 	}
-	session := sessions.Default(c)
-	session.Clear()
-	err := session.Save()
-	if err != nil {
-		c.JSON(http.StatusOK, gin.H{
-			"message": err.Error(),
-			"success": false,
-		})
-		return
-	}
+	clearSessionCookie(c)
+	auditlog.SetSuccess(c, true)
 	c.JSON(http.StatusOK, gin.H{
 		"message": "",
 		"success": true,
@@ -391,12 +431,12 @@ func GenerateAccessToken(c *gin.Context) {
 		})
 		return
 	}
-	refreshSessionCredentialSig(user, c)
+	// 轮换后吊销该用户其他会话；当前会话保留。
+	_ = model.RevokeUserSessions(user.Id, c.GetInt("session_id"))
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"message": "",
-		"data":    user.AccessToken,
+		"message": "旧管理令牌已失效，请重新登录",
 	})
 	return
 }
@@ -512,11 +552,14 @@ func UpdateUser(c *gin.Context) {
 		})
 		return
 	}
-	// 管理员修改的是自己的密码/令牌时，刷新当前会话指纹，避免自己立刻被踢出
-	if updatedUser.Id == c.GetInt("id") && updatePassword {
-		if fresh, err := model.GetUserById(updatedUser.Id, true); err == nil {
-			refreshSessionCredentialSig(fresh, c)
+	// 密码变更：吊销目标用户全部会话；管理员改自己时保留当前会话。
+	if updatePassword {
+		except := 0
+		if updatedUser.Id == c.GetInt("id") {
+			except = c.GetInt("session_id")
 		}
+		_ = model.RevokeUserSessions(updatedUser.Id, except)
+		_ = model.DB.Model(&model.User{}).Where("id = ?", updatedUser.Id).Update("access_token", helper.GetUUID()).Error
 	}
 	// ChannelRatios 可能需要清空（''），GORM Updates(struct) 会跳过零值字段，
 	// 所以若前后值不同则直接按列更新一次。
@@ -539,8 +582,11 @@ func UpdateUser(c *gin.Context) {
 func UpdateSelf(c *gin.Context) {
 	// body, err := io.ReadAll(c.Request.Body)
 	// logger.SysLog(fmt.Sprintf("body:%s", string(body)))
-	var user model.User
-	err := json.NewDecoder(c.Request.Body).Decode(&user)
+	var req struct {
+		model.User
+		OldPassword string `json:"old_password"`
+	}
+	err := json.NewDecoder(c.Request.Body).Decode(&req)
 	if err != nil {
 		logger.Info(c.Request.Context(), fmt.Sprintf("err:%s", err))
 		c.JSON(http.StatusOK, gin.H{
@@ -548,6 +594,22 @@ func UpdateSelf(c *gin.Context) {
 			"message": "Invalid parameter",
 		})
 		return
+	}
+	user := req.User
+	if user.Password != "" {
+		if !sessionWithinStepUp(c) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"success":       false,
+				"message":       "修改密码需要重新验证，请先完成密码与 MFA 验证",
+				"reauth_needed": true,
+			})
+			return
+		}
+		current, err := model.GetUserById(c.GetInt("id"), true)
+		if err != nil || req.OldPassword == "" || !common.ValidatePasswordAndHash(req.OldPassword, current.Password) {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "旧密码错误"})
+			return
+		}
 	}
 	if user.Password == "" {
 		user.Password = "$I_LOVE_U" // make Validator happy :)
@@ -584,11 +646,8 @@ func UpdateSelf(c *gin.Context) {
 		return
 	}
 	if updatePassword {
-		// 重新读取以获取新的密码哈希与 access_token，并刷新当前会话指纹；
-		// 其他设备上使用旧凭据的会话指纹不匹配会被拒绝。
-		if fresh, err := model.GetUserById(cleanUser.Id, true); err == nil {
-			refreshSessionCredentialSig(fresh, c)
-		}
+		_ = model.RevokeUserSessions(cleanUser.Id, c.GetInt("session_id"))
+		_ = model.DB.Model(&model.User{}).Where("id = ?", cleanUser.Id).Update("access_token", helper.GetUUID()).Error
 	}
 
 	c.JSON(http.StatusOK, gin.H{

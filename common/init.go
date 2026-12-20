@@ -46,12 +46,12 @@ func init() {
 		os.Exit(0)
 	}
 
-	if os.Getenv("SESSION_SECRET") != "" {
-		if os.Getenv("SESSION_SECRET") == "random_string" {
-			logger.SysError("SESSION_SECRET is set to an example value, please change it to a random string.")
-		} else {
-			config.SessionSecret = os.Getenv("SESSION_SECRET")
+	if secret := os.Getenv("SESSION_SECRET"); secret != "" {
+		if secret == "random_string" || secret == "random_string_here" || len(secret) < 32 {
+			logger.SysError("SESSION_SECRET 必须为至少 32 字符的随机值，拒绝使用弱密钥")
+			os.Exit(1)
 		}
+		config.SessionSecret = secret
 	}
 	if os.Getenv("SQLITE_PATH") != "" {
 		SQLitePath = os.Getenv("SQLITE_PATH")

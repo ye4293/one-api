@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"github.com/songquanpeng/one-api/common"
 	"github.com/songquanpeng/one-api/common/blacklist"
@@ -12,31 +11,36 @@ import (
 	"github.com/songquanpeng/one-api/model"
 )
 
-// sessionCredentialSigKey 存放会话签发时用户的凭据指纹。
-// 密码或 access_token 变更后指纹改变，旧会话立即失效。
-const sessionCredentialSigKey = "cred_sig"
+// SessionCookieName 是会话 Cookie 名，Cookie 内只放随机会话 token。
+const SessionCookieName = "oneapi_sid"
 
-// resolveManagementUser 只将会话中的 ID 作为身份线索，状态、权限与凭据指纹始终从数据库读取。
+// sessionTokenFromRequest 优先 Bearer 头（前端/API），其次会话 Cookie。
+func sessionTokenFromRequest(c *gin.Context) string {
+	if auth := c.GetHeader("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+		return strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+	}
+	if cookie, err := c.Cookie(SessionCookieName); err == nil && cookie != "" {
+		return cookie
+	}
+	return ""
+}
+
+// resolveManagementSession 只从服务端会话表还原身份；状态、权限、过期均实时校验。
+func resolveManagementSession(c *gin.Context) (*model.User, *model.UserSession) {
+	token := sessionTokenFromRequest(c)
+	if token == "" {
+		return nil, nil
+	}
+	session, user, err := model.ValidateUserSession(token, false)
+	if err != nil || user.Status != common.UserStatusEnabled || blacklist.IsUserBanned(user.Id) {
+		return nil, nil
+	}
+	c.Set("session_id", session.Id)
+	return user, session
+}
+
 func resolveManagementUser(c *gin.Context) *model.User {
-	session := sessions.Default(c)
-	if session.Get("username") != nil {
-		id, ok := session.Get("id").(int)
-		if ok && id > 0 {
-			user, err := model.GetUserById(id, true)
-			if err == nil && user.Status == common.UserStatusEnabled && !blacklist.IsUserBanned(user.Id) {
-				if sig, _ := session.Get(sessionCredentialSigKey).(string); sig != "" && sig == model.SessionCredentialSig(user) {
-					return user
-				}
-			}
-		}
-		session.Clear()
-		_ = session.Save()
-		return nil
-	}
-	user := model.ValidateAccessToken(c.GetHeader("Authorization"))
-	if user == nil || user.Status != common.UserStatusEnabled || blacklist.IsUserBanned(user.Id) {
-		return nil
-	}
+	user, _ := resolveManagementSession(c)
 	return user
 }
 

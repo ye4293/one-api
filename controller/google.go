@@ -268,10 +268,11 @@ func GoogleBind(c *gin.Context) {
 		})
 		return
 	}
-	session := sessions.Default(c)
-	id := session.Get("id")
-	// id := c.GetInt("id")  // critical bug!
-	user.Id = id.(int)
+	user.Id = c.GetInt("id")
+	if user.Id == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "Not authorized"})
+		return
+	}
 	err = user.FillUserById()
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
