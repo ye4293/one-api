@@ -13,82 +13,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/songquanpeng/one-api/common"
 	"github.com/songquanpeng/one-api/common/config"
-	"github.com/songquanpeng/one-api/common/helper"
 	"github.com/songquanpeng/one-api/common/logger"
 	"github.com/songquanpeng/one-api/common/message"
 	"github.com/songquanpeng/one-api/model"
 )
 
-type NextGoogleUser struct {
-	Id    string `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"` // 修正这里的 josn 为 json
-	Image string `json:"image"`
-}
-
+// GoogleLogin 停用仅凭客户端用户资料建立会话的旧入口。
 func GoogleLogin(c *gin.Context) {
-	var user NextGoogleUser
-	if err := c.ShouldBindJSON(&user); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid request data: " + err.Error(),
-		})
-		return
-	}
-	existingUser, err := model.GetUserByEmail(user.Email)
-	if err != nil {
-		// 检查用户名是否已存在
-		_, err := model.GetUserByUsername(user.Name, false)
-		if err == nil { // 用户名已存在
-			// 获取最大用户ID
-			maxId := model.GetMaxUserId()
-			// 创建新的用户名 (原用户名_新ID)
-			user.Name = fmt.Sprintf("%s_%d", user.Name, maxId+1)
-		}
-
-		// 创建新用户
-		newUser := model.User{
-			DisplayName: user.Name,
-			Username:    user.Name,
-			AccessToken: helper.GetUUID(),
-			Email:       user.Email,
-			GoogleId:    user.Id,
-			Role:        1,
-		}
-
-		if err = newUser.Insert(0); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"success": false,
-				"message": "Failed to create user: " + err.Error(),
-			})
-			return
-		}
-
-		setupLogin(&newUser, c) // 使用统一的登录处理函数
-		return
-	}
-
-	// 用户存在，更新信息
-	updateUser := model.User{
-		Id:          existingUser.Id,
-		GoogleId:    user.Id,
-		Username:    user.Name,
-		DisplayName: user.Name,
-		Email:       user.Email,
-		Password:    "",
-		AccessToken: existingUser.AccessToken,
-		Role:        existingUser.Role,
-	}
-
-	if err := updateUser.Update(false); err != nil {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
-		return
-	}
-
-	setupLogin(&updateUser, c) // 使用统一的登录处理函数
+	rejectLegacySocialLogin(c)
 }
 
 const (
@@ -181,7 +113,7 @@ func GoogleOAuthCallback(c *gin.Context) {
 			return
 		}
 	} else {
-		if config.RegisterEnabled {
+		if selfRegistrationAllowed(c) {
 			user.Username = "google" + strconv.Itoa(model.GetMaxUserId()+1)
 			user.DisplayName = googleUser.Name
 			user.Email = googleUser.Email
@@ -260,6 +192,9 @@ func GetTokenByCode(ctx context.Context, code string) (*GoogleTokenResult, error
 	if err != nil {
 		return nil, err
 	}
+	if tokenResult.AccessToken == "" {
+		return nil, fmt.Errorf("Google 未返回有效凭证")
+	}
 	return &tokenResult, nil
 }
 
@@ -287,6 +222,9 @@ func GetGoogleUserInfoByToken(ctx context.Context, token string) (*GoogleUser, e
 	err = json.Unmarshal(userInfo, &user)
 	if err != nil {
 		return nil, err
+	}
+	if user.GoogleId == "" {
+		return nil, fmt.Errorf("Google 未返回有效身份")
 	}
 	return &user, nil
 }

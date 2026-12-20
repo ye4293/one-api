@@ -34,79 +34,9 @@ type GitHubUser struct {
 
 var GithubOAuthUrl = "https://github.com/login/oauth/authorize"
 
-type NextGithubUser struct {
-	Id    string `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"` // 修正这里的 josn 为 json
-	Image string `json:"image"`
-}
-
+// GitHubLogin 停用仅凭客户端用户资料建立会话的旧入口。
 func GitHubLogin(c *gin.Context) {
-	var user NextGithubUser
-	if err := c.ShouldBindJSON(&user); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"message": "Invalid request data: " + err.Error(),
-		})
-		return
-	}
-
-	// 查找现有用户
-	existingUser, err := model.GetUserByEmail(user.Email)
-	if err != nil {
-		// 检查用户名是否已存在
-		_, err := model.GetUserByUsername(user.Name, false)
-		if err == nil { // 用户名已存在
-			// 获取最大用户ID
-			maxId := model.GetMaxUserId()
-			// 创建新的用户名 (原用户名_新ID)
-			user.Name = fmt.Sprintf("%s_%d", user.Name, maxId+1)
-		}
-
-		// 创建新用户
-		newUser := model.User{
-			DisplayName: user.Name,
-			Username:    user.Name,
-			AccessToken: helper.GetUUID(),
-			Email:       user.Email,
-			GitHubId:    user.Id,
-			Role:        1,
-		}
-
-		if err = newUser.Insert(0); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"success": false,
-				"message": "Failed to create user: " + err.Error(),
-			})
-			return
-		}
-
-		setupLogin(&newUser, c) // 使用统一的登录处理函数
-		return
-	}
-
-	// 用户存在，更新信息
-	updateUser := model.User{
-		Id:          existingUser.Id,
-		GitHubId:    user.Id,
-		Username:    user.Name,
-		DisplayName: user.Name,
-		Email:       user.Email,
-		Password:    "",
-		AccessToken: existingUser.AccessToken,
-		Role:        existingUser.Role,
-	}
-
-	if err := updateUser.Update(false); err != nil {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": err.Error(),
-		})
-		return
-	}
-
-	setupLogin(&updateUser, c) // 使用统一的登录处理函数
-
+	rejectLegacySocialLogin(c)
 }
 
 func GithubOAuth(c *gin.Context) {
@@ -145,10 +75,16 @@ func getGitHubUserInfoByCode(ctx context.Context, code string) (*GitHubUser, err
 		return nil, errors.New("无法连接至 GitHub 服务器，请稍后重试！")
 	}
 	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, errors.New("GitHub 授权码验证失败")
+	}
 	var oAuthResponse GitHubOAuthResponse
 	err = json.NewDecoder(res.Body).Decode(&oAuthResponse)
 	if err != nil {
 		return nil, err
+	}
+	if oAuthResponse.AccessToken == "" {
+		return nil, errors.New("GitHub 未返回有效凭证")
 	}
 	req, err = http.NewRequest("GET", "https://api.github.com/user", nil)
 	if err != nil {
@@ -161,6 +97,9 @@ func getGitHubUserInfoByCode(ctx context.Context, code string) (*GitHubUser, err
 		return nil, errors.New("无法连接至 GitHub 服务器，请稍后重试！")
 	}
 	defer res2.Body.Close()
+	if res2.StatusCode != http.StatusOK {
+		return nil, errors.New("GitHub 身份验证失败")
+	}
 
 	// 读取响应体的全部内容
 	bodyBytes, err := io.ReadAll(res2.Body)
@@ -231,7 +170,7 @@ func GithubOAuthCallback(c *gin.Context) {
 			return
 		}
 	} else {
-		if config.RegisterEnabled {
+		if selfRegistrationAllowed(c) {
 			user.Username = "github_" + strconv.Itoa(model.GetMaxUserId()+1)
 			user.DisplayName = githubUser.Name
 			user.Email = githubUser.Email

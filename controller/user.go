@@ -145,7 +145,7 @@ func Logout(c *gin.Context) {
 }
 
 func Register(c *gin.Context) {
-	if !config.RegisterEnabled {
+	if !selfRegistrationAllowed(c) {
 		c.JSON(http.StatusOK, gin.H{
 			"message": "The administrator has closed new user registration",
 			"success": false,

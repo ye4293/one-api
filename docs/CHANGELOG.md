@@ -8,6 +8,15 @@
 
 ## 2026-12-20
 
+### fix(auth): 封堵第三方资料直登并统一自主注册校验
+- **分支**: `main`
+- **类型**: fix
+- **涉及文件**: `controller/github.go`、`controller/google.go`、`controller/user.go`、`controller/wechat.go`、`controller/registration_policy.go`、`controller/social_login_security_test.go`、`common/config/config.go`
+- **说明**: 两个仅凭客户端姓名邮箱建立会话的旧接口返回 410，保留服务端标准 OAuth；所有自主注册入口实时读取数据库开关，缺失或数据库错误时关闭，默认禁止注册；补充第三方响应有效性校验及明确的拒绝审计。旧前端 NextAuth 快捷登录需迁移；已有凭证不会自动撤销。
+- **验证**: 伪造资料、全部自主注册入口、数据库异常、已有账号标准 OAuth 登录、禁用/删除账号和第三方无效响应的定向测试通过；`go build ./... && go vet ./...` 通过。
+- **关联计划**: `docs/plans/2026-12-20-oauth-login-lockdown.md`
+
+
 ### fix(auth): 删除或禁用账号后拒绝旧管理令牌与会话
 - **分支**: `main`
 - **类型**: fix
