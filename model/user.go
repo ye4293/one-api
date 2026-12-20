@@ -446,7 +446,7 @@ func ValidateAccessToken(token string) (user *User) {
 	}
 	token = strings.Replace(token, "Bearer ", "", 1)
 	user = &User{}
-	if DB.Where("access_token = ?", token).First(user).RowsAffected == 1 {
+	if DB.Where("access_token = ? AND status = ?", token, common.UserStatusEnabled).First(user).Error == nil {
 		return user
 	}
 	return nil

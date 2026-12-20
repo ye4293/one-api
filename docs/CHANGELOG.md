@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-20
+
+### fix(auth): 删除或禁用账号后拒绝旧管理令牌与会话
+- **分支**: `main`
+- **类型**: fix
+- **涉及文件**: `middleware/auth.go`、`middleware/auth_test.go`、`model/user.go`、`docs/plans/2026-12-20-management-auth-revocation.md`
+- **说明**: 管理会话每次读取数据库最新状态与权限，管理令牌只接受启用账号；必选及可选认证统一校验，失效会话清理，避免跨实例依赖进程内封禁名单。无数据库迁移，需部署到所有实例后生效。
+- **验证**: 中间件测试、`go build ./...`、`go vet ./...` 通过。model 整包中的既有渠道用量时间窗口测试失败，已在修改前代码复现，详见计划。
+- **关联计划**: `docs/plans/2026-12-20-management-auth-revocation.md`
+
 ## 2026-12-19
 
 ### feat(audit): 用户行为审计日志（登录/渠道/AccessToken/用户管理）

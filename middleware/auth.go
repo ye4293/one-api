@@ -12,51 +12,39 @@ import (
 	"github.com/songquanpeng/one-api/model"
 )
 
-func authHelper(c *gin.Context, minRole int) {
+// resolveManagementUser 只将会话中的 ID 作为身份线索，状态与权限始终从数据库读取。
+func resolveManagementUser(c *gin.Context) *model.User {
 	session := sessions.Default(c)
-	username := session.Get("username")
-	role := session.Get("role")
-	id := session.Get("id")
-	status := session.Get("status")
-	if username == nil {
-		// Check access token
-		accessToken := c.Request.Header.Get("Authorization")
-		if accessToken == "" {
-			c.JSON(http.StatusUnauthorized, gin.H{
-				"success": false,
-				"message": "Not authorized for this operation, not logged in and no access token provided",
-			})
-			c.Abort()
-			return
+	if session.Get("username") != nil {
+		id, ok := session.Get("id").(int)
+		if ok && id > 0 {
+			user, err := model.GetUserById(id, false)
+			if err == nil && user.Status == common.UserStatusEnabled && !blacklist.IsUserBanned(user.Id) {
+				return user
+			}
 		}
-		user := model.ValidateAccessToken(accessToken)
-		if user != nil && user.Username != "" {
-			// Token is valid
-			username = user.Username
-			role = user.Role
-			id = user.Id
-			status = user.Status
-		} else {
-			c.JSON(http.StatusUnauthorized, gin.H{
-				"success": false,
-				"message": "Not authorized to perform this operation, access token is invalid",
-			})
-			c.Abort()
-			return
-		}
-	}
-	if status.(int) == common.UserStatusDisabled || blacklist.IsUserBanned(id.(int)) {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "User has been banned",
-		})
-		session := sessions.Default(c)
 		session.Clear()
 		_ = session.Save()
+		return nil
+	}
+	user := model.ValidateAccessToken(c.GetHeader("Authorization"))
+	if user == nil || user.Status != common.UserStatusEnabled || blacklist.IsUserBanned(user.Id) {
+		return nil
+	}
+	return user
+}
+
+func authHelper(c *gin.Context, minRole int) {
+	user := resolveManagementUser(c)
+	if user == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"success": false,
+			"message": "Not authorized for this operation, account or credentials are invalid",
+		})
 		c.Abort()
 		return
 	}
-	if role.(int) < minRole {
+	if user.Role < minRole {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"success": false,
 			"message": "You do not have permission to perform this operation. Insufficient permissions.",
@@ -64,9 +52,9 @@ func authHelper(c *gin.Context, minRole int) {
 		c.Abort()
 		return
 	}
-	c.Set("username", username)
-	c.Set("role", role)
-	c.Set("id", id)
+	c.Set("username", user.Username)
+	c.Set("role", user.Role)
+	c.Set("id", user.Id)
 	c.Next()
 }
 
@@ -92,34 +80,10 @@ func RootAuth() func(c *gin.Context) {
 // 用于公开端点需要根据角色返回不同数据的场景
 func TryUserAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
-		session := sessions.Default(c)
-		username := session.Get("username")
-		role := session.Get("role")
-		id := session.Get("id")
-
-		if username != nil {
-			logger.Info(c.Request.Context(), "TryUserAuth: resolved from session, username="+username.(string))
-		} else {
-			// 尝试从 access token 解析
-			accessToken := c.Request.Header.Get("Authorization")
-			if accessToken != "" {
-				user := model.ValidateAccessToken(accessToken)
-				if user != nil && user.Username != "" {
-					username = user.Username
-					role = user.Role
-					id = user.Id
-					logger.Info(c.Request.Context(), "TryUserAuth: resolved from token, username="+user.Username)
-				} else {
-					logger.Info(c.Request.Context(), "TryUserAuth: token provided but validation failed")
-				}
-			}
-		}
-
-		// 有认证信息就设置，没有就跳过
-		if username != nil {
-			c.Set("username", username)
-			c.Set("role", role)
-			c.Set("id", id)
+		if user := resolveManagementUser(c); user != nil {
+			c.Set("username", user.Username)
+			c.Set("role", user.Role)
+			c.Set("id", user.Id)
 		}
 		c.Next()
 	}
