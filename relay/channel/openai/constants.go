@@ -8,8 +8,11 @@ var ModelList = []string{
 	"gpt-3.5-turbo-instruct", "gpt-3.5-turbo-instruct-0914",
 
 	// GPT-4 系列
-	"gpt-4", "gpt-4-0613", "gpt-4-1106-preview", "gpt-4-0125-preview",
+	"gpt-4", "gpt-4-0314", "gpt-4-0613",
+	"gpt-4-32k", "gpt-4-32k-0314", "gpt-4-32k-0613",
+	"gpt-4-1106-preview", "gpt-4-0125-preview",
 	"gpt-4-turbo", "gpt-4-turbo-preview", "gpt-4-turbo-2024-04-09",
+	"gpt-4-vision-preview",
 
 	// GPT-4o 系列
 	"gpt-4o", "gpt-4o-2024-05-13", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20",
@@ -43,6 +46,9 @@ var ModelList = []string{
 	"gpt-4.1", "gpt-4.1-2025-04-14", "gpt-4.1-mini", "gpt-4.1-mini-2025-04-14",
 	"gpt-4.1-nano", "gpt-4.1-nano-2025-04-14",
 
+	// GPT-4.5 系列
+	"gpt-4.5-preview", "gpt-4.5-preview-2025-02-27",
+
 	// GPT-5 系列
 	"gpt-5", "gpt-5-2025-08-07", "gpt-5-chat-latest",
 	"gpt-5-mini", "gpt-5-mini-2025-08-07",
@@ -60,8 +66,8 @@ var ModelList = []string{
 	"gpt-5.2-pro", "gpt-5.2-pro-2025-12-11",
 	"gpt-5.2-codex",
 
-	// GPT-5.3 系列 (Codex)
-	"gpt-5.3-codex",
+	// GPT-5.3 系列 (Codex / Chat)
+	"gpt-5.3-chat-latest", "gpt-5.3-codex",
 
 	// GPT-5.4 系列 (2026-03)
 	"gpt-5.4", "gpt-5.4-2026-03-05",
@@ -70,11 +76,17 @@ var ModelList = []string{
 	"gpt-5.4-nano", "gpt-5.4-nano-2026-03-17",
 
 	// GPT-5.5 系列 (2026-07)
-	"gpt-5.5",
-	"gpt-5.5-pro",
+	"gpt-5.5", "gpt-5.5-2026-04-23",
+	"gpt-5.5-pro", "gpt-5.5-pro-2026-04-23",
 
 	// GPT-5.6 系列 (sol / terra / luna，支持 cache_write 与 long-context 分层计费)
 	"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+
+	// GPT-6 系列
+	"gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+	"gpt-6.1-sol", "gpt-6.1-terra",
+	"gpt-6.2-sol", "gpt-6.2-astra",
+	"gpt-6.3-astra",
 
 	// O3 补充
 	"o3-pro", "o3-pro-2025-06-10",
