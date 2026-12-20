@@ -69,6 +69,17 @@ func Login(c *gin.Context) {
 	setupLogin(&user, c)
 }
 
+// sessionCredentialSigKey 与 middleware 中的常量保持一致。
+const sessionCredentialSigKey = "cred_sig"
+
+// refreshSessionCredentialSig 在凭据变更（改密/换 access_token）后刷新当前会话指纹，
+// 使旧会话立即失效而当前会话继续可用。
+func refreshSessionCredentialSig(user *model.User, c *gin.Context) {
+	session := sessions.Default(c)
+	session.Set(sessionCredentialSigKey, model.SessionCredentialSig(user))
+	_ = session.Save()
+}
+
 // only setup session & cookies
 func setLoginSession(user *model.User, c *gin.Context) {
 	session := sessions.Default(c)
@@ -76,6 +87,7 @@ func setLoginSession(user *model.User, c *gin.Context) {
 	session.Set("username", user.Username)
 	session.Set("role", user.Role)
 	session.Set("status", user.Status)
+	session.Set(sessionCredentialSigKey, model.SessionCredentialSig(user))
 	err := session.Save()
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
@@ -98,6 +110,7 @@ func setupLogin(user *model.User, c *gin.Context) {
 	session.Set("username", user.Username)
 	session.Set("role", user.Role)
 	session.Set("status", user.Status)
+	session.Set(sessionCredentialSigKey, model.SessionCredentialSig(user))
 	err := session.Save()
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
@@ -378,6 +391,7 @@ func GenerateAccessToken(c *gin.Context) {
 		})
 		return
 	}
+	refreshSessionCredentialSig(user, c)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -498,6 +512,12 @@ func UpdateUser(c *gin.Context) {
 		})
 		return
 	}
+	// 管理员修改的是自己的密码/令牌时，刷新当前会话指纹，避免自己立刻被踢出
+	if updatedUser.Id == c.GetInt("id") && updatePassword {
+		if fresh, err := model.GetUserById(updatedUser.Id, true); err == nil {
+			refreshSessionCredentialSig(fresh, c)
+		}
+	}
 	// ChannelRatios 可能需要清空（''），GORM Updates(struct) 会跳过零值字段，
 	// 所以若前后值不同则直接按列更新一次。
 	if updatedUser.ChannelRatios != originUser.ChannelRatios {
@@ -562,6 +582,13 @@ func UpdateSelf(c *gin.Context) {
 			"message": err.Error(),
 		})
 		return
+	}
+	if updatePassword {
+		// 重新读取以获取新的密码哈希与 access_token，并刷新当前会话指纹；
+		// 其他设备上使用旧凭据的会话指纹不匹配会被拒绝。
+		if fresh, err := model.GetUserById(cleanUser.Id, true); err == nil {
+			refreshSessionCredentialSig(fresh, c)
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{

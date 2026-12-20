@@ -17,6 +17,11 @@ import (
 	"github.com/songquanpeng/one-api/model"
 )
 
+// validateChannelBaseURL 校验渠道上游地址，阻止指向内网、回环、云元数据（169.254.169.254）等地址的 SSRF。
+func validateChannelBaseURL(baseURL string) error {
+	return helper.ValidateOutboundURL(baseURL)
+}
+
 func GetAllChannels(c *gin.Context) {
 	page, _ := strconv.Atoi(c.Query("page"))
 	if page < 0 {
@@ -158,6 +163,15 @@ func AddChannel(c *gin.Context) {
 			return
 		}
 		channel.HeaderOverride = &trimmed
+	}
+	if channel.BaseURL != nil {
+		if err := validateChannelBaseURL(*channel.BaseURL); err != nil {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": "渠道上游地址不合法: " + err.Error(),
+			})
+			return
+		}
 	}
 
 	logger.Info(c.Request.Context(), fmt.Sprintf("AddChannel: Received request for channel type %d", channel.Type))
@@ -662,6 +676,15 @@ func UpdateChannel(c *gin.Context) {
 			return
 		}
 		channel.HeaderOverride = &trimmed
+	}
+	if channel.BaseURL != nil {
+		if err := validateChannelBaseURL(*channel.BaseURL); err != nil {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": "渠道上游地址不合法: " + err.Error(),
+			})
+			return
+		}
 	}
 
 	logger.Info(c.Request.Context(), fmt.Sprintf("UpdateChannel: channel.Id=%d, IsMultiKey=%v", channel.Id, channel.MultiKeyInfo.IsMultiKey))
@@ -1754,6 +1777,14 @@ func FetchModels(c *gin.Context) {
 		key = strings.TrimSpace(key)
 	}
 
+	if err := validateChannelBaseURL(req.BaseURL); err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": "渠道上游地址不合法: " + err.Error(),
+		})
+		return
+	}
+
 	// AWS Bedrock / Vertex AI 需要走专有路径
 	if channelTypeNeedsSpecialFetch(req.Type) {
 		tmpChannel := &model.Channel{
@@ -1865,6 +1896,13 @@ func FetchUpstreamModels(c *gin.Context) {
 	if channel.BaseURL != nil {
 		baseURL = *channel.BaseURL
 	}
+	if err := validateChannelBaseURL(baseURL); err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": "渠道上游地址不合法: " + err.Error(),
+		})
+		return
+	}
 
 	url := buildModelsURL(channel.Type, baseURL)
 	headers := getAuthHeader(channel.Type, key)
@@ -1894,9 +1932,10 @@ func FetchUpstreamModels(c *gin.Context) {
 
 // fetchModelsFromURL 从指定URL获取模型列表
 func fetchModelsFromURL(url string, headers http.Header) ([]string, error) {
-	client := &http.Client{
-		Timeout: 30 * time.Second,
+	if err := helper.ValidateOutboundURL(url); err != nil {
+		return nil, fmt.Errorf("目标地址不合法: %w", err)
 	}
+	client := helper.NewSafeHTTPClient(30 * time.Second)
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("创建请求失败: %w", err)

@@ -8,6 +8,15 @@
 
 ## 2026-12-20
 
+### fix(security): 会话凭据指纹、SSRF 防护与遗留登录入口下线（入侵事件后续加固）
+- **分支**: `fix/security-hardening`
+- **类型**: fix
+- **涉及文件**: `router/api-router.go`、`middleware/auth.go`、`middleware/auth_test.go`、`controller/user.go`、`model/user.go`、`common/helper/outbound.go`、`common/helper/outbound_test.go`、`controller/channel.go`、`controller/channel-test.go`、`controller/channel_upstream_fetch_providers.go`、`controller/option.go`、`controller/notification.go`、`controller/relay.go`、`controller/replicate.go`、`controller/github.go`、`controller/google.go`、`common/message/email.go`、`relay/util/init.go`
+- **说明**: 删除遗留 `/api/github/login`、`/api/google/login` 路由；管理会话签发时写入密码+access_token 指纹，鉴权时从数据库比对，改密或换令牌后旧会话立即失效；新增 `helper.ValidateOutboundURL` / `SafeDialContext` / `NewSafeHTTPClient`，对渠道 `base_url`、模型拉取、渠道测试、SMTP、飞书 Webhook 及 relay 出站做内网/回环/云元数据地址拦截（`ALLOW_PRIVATE_UPSTREAM=true` 可放行）；OAuth state 一次性消费并在失败时记录审计；SMTP 服务器配置增加地址校验。
+- **验证**: `go build ./... && go vet ./...` 通过；`go test ./common/helper/ ./middleware/ ./router/ ./model/ ./common ./relay/util/` 通过；新增 outbound 与会话凭据失效测试通过；controller 中 `TestEvaluateUsageBasedChannelDisable_*` 与 `TestFluxVideoUpscaleLifecycle` 失败已在 main 基线复现，属既有问题。
+- **关联计划**: `docs/plans/2026-12-20-security-hardening.md`
+
+
 ### fix(auth): 封堵第三方资料直登并统一自主注册校验
 - **分支**: `main`
 - **类型**: fix

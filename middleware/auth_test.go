@@ -50,6 +50,7 @@ func TestManagementAuthRevocation(t *testing.T) {
 					session.Set("username", user.Username)
 					session.Set("role", user.Role)
 					session.Set("status", user.Status)
+					session.Set(sessionCredentialSigKey, model.SessionCredentialSig(&user))
 					if err := session.Save(); err != nil {
 						t.Error(err)
 					}
@@ -116,5 +117,69 @@ func TestManagementAuthRevocation(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestManagementSessionRevokedAfterCredentialChange(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	oldDB := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = oldDB })
+	if err := db.AutoMigrate(&model.User{}); err != nil {
+		t.Fatal(err)
+	}
+	user := model.User{Id: 303, Username: "sig-test", Password: "hash-old", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, AccessToken: "sig-test-token"}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	r := gin.New()
+	r.Use(sessions.Sessions("auth-sig-test", cookie.NewStore([]byte("test-only-cookie-signing-key-1234"))))
+	r.GET("/session", func(c *gin.Context) {
+		session := sessions.Default(c)
+		session.Set("id", user.Id)
+		session.Set("username", user.Username)
+		session.Set("role", user.Role)
+		session.Set("status", user.Status)
+		session.Set(sessionCredentialSigKey, model.SessionCredentialSig(&user))
+		if err := session.Save(); err != nil {
+			t.Error(err)
+		}
+		c.Status(http.StatusOK)
+	})
+	r.GET("/admin", AdminAuth(), func(c *gin.Context) { c.String(http.StatusOK, "ok") })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/session", nil))
+	cookies := w.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("未生成测试会话")
+	}
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req.AddCookie(cookies[0])
+	ok := httptest.NewRecorder()
+	r.ServeHTTP(ok, req)
+	if ok.Code != http.StatusOK {
+		t.Fatalf("凭据未变更时会话应有效: %d", ok.Code)
+	}
+	// 模拟改密：会话指纹不再匹配
+	if err := db.Model(&model.User{}).Where("id = ?", user.Id).Update("password", "hash-new").Error; err != nil {
+		t.Fatal(err)
+	}
+	req2 := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req2.AddCookie(cookies[0])
+	revoked := httptest.NewRecorder()
+	r.ServeHTTP(revoked, req2)
+	if revoked.Code != http.StatusUnauthorized {
+		t.Fatalf("凭据变更后旧会话应失效，得到 %d", revoked.Code)
 	}
 }

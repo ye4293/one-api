@@ -21,6 +21,7 @@ import (
 	"github.com/aws/smithy-go/auth/bearer"
 	"github.com/golang-jwt/jwt"
 	"github.com/songquanpeng/one-api/common"
+	"github.com/songquanpeng/one-api/common/helper"
 	"github.com/songquanpeng/one-api/model"
 )
 
@@ -212,7 +213,10 @@ type vertexModelsResponse struct {
 const vertexAIMaxResponseBytes = 10 << 20 // 10 MB
 
 func fetchVertexAIModelsFromURL(apiURL, token string) ([]string, error) {
-	client := &http.Client{Timeout: 30 * time.Second}
+	if err := helper.ValidateOutboundURL(apiURL); err != nil {
+		return nil, fmt.Errorf("目标地址不合法: %w", err)
+	}
+	client := helper.NewSafeHTTPClient(30 * time.Second)
 
 	parsed, err := url.Parse(apiURL)
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-gonic/gin"
 	"github.com/songquanpeng/one-api/common"
+	"github.com/songquanpeng/one-api/common/auditlog"
 	"github.com/songquanpeng/one-api/common/config"
 	"github.com/songquanpeng/one-api/common/logger"
 	"github.com/songquanpeng/one-api/common/message"
@@ -62,6 +63,9 @@ func GoogleOAuthCallback(c *gin.Context) {
 	session := sessions.Default(c)
 	state := c.Query("state")
 	if state == "" || session.Get("oauth_state") == nil || state != session.Get("oauth_state").(string) {
+		auditlog.SetAction(c, "auth.login_failed")
+		auditlog.SetSuccess(c, false)
+		auditlog.SetDetail(c, map[string]any{"reason": "oauth_state_invalid"})
 		c.JSON(http.StatusForbidden, gin.H{
 			"success": false,
 			"message": "state is empty or not same",
@@ -70,6 +74,7 @@ func GoogleOAuthCallback(c *gin.Context) {
 	}
 	username := session.Get("username")
 	if username != nil {
+		session.Delete("oauth_state")
 		GoogleBind(c)
 		return
 	}
@@ -162,6 +167,8 @@ func GoogleOAuthCallback(c *gin.Context) {
 		return
 	}
 
+	// state 一次性使用，防止重放（在建立会话前消费）
+	session.Delete("oauth_state")
 	setupLogin(&user, c)
 }
 

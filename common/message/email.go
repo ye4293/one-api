@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"github.com/songquanpeng/one-api/common/config"
+	"github.com/songquanpeng/one-api/common/helper"
 	"net/smtp"
 	"strings"
 	"time"
@@ -14,6 +15,9 @@ import (
 func SendEmail(subject string, receiver string, content string) error {
 	if receiver == "" {
 		return fmt.Errorf("receiver is empty")
+	}
+	if err := helper.ValidateOutboundHost(config.SMTPServer); err != nil {
+		return fmt.Errorf("SMTP 服务器地址不合法: %w", err)
 	}
 	if config.SMTPFrom == "" { // for compatibility
 		config.SMTPFrom = config.SMTPAccount

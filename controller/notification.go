@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/songquanpeng/one-api/common/config"
+	"github.com/songquanpeng/one-api/common/helper"
 	"github.com/songquanpeng/one-api/common/message"
 )
 
@@ -135,11 +136,15 @@ func TestFeishuWebhook(c *gin.Context) {
 	}
 
 	// 向所有 Webhook URL 发送测试消息
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := helper.NewSafeHTTPClient(10 * time.Second)
 	successCount := 0
 	var lastError string
 
 	for _, webhookUrl := range request.WebhookUrls {
+		if err := helper.ValidateOutboundURL(webhookUrl); err != nil {
+			lastError = fmt.Sprintf("地址不合法: %s", err.Error())
+			continue
+		}
 		resp, err := client.Post(webhookUrl, "application/json", bytes.NewBuffer(jsonData))
 		if err != nil {
 			lastError = fmt.Sprintf("发送失败: %s", err.Error())
@@ -183,4 +188,3 @@ func TestFeishuWebhook(c *gin.Context) {
 		})
 	}
 }
-

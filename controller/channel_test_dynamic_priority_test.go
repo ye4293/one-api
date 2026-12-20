@@ -45,6 +45,8 @@ func (h *testPriorityRedisHook) AfterProcessPipeline(context.Context, []redis.Cm
 
 func setupTestPriority(t *testing.T) *testPriorityRedisHook {
 	t.Helper()
+	// 测试使用 httptest 本地服务作为上游，需显式放开内网地址校验
+	t.Setenv("ALLOW_PRIVATE_UPSTREAM", "true")
 	setupRetryPolicyDB(t, false)
 	oldRDB, oldRedis := common.RDB, common.RedisEnabled
 	oldEnabled, oldLog := config.DynamicPriorityEnabled, config.LogConsumeEnabled

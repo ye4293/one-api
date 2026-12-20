@@ -46,6 +46,10 @@ func validateOptionUpdate(option model.Option) string {
 		if option.Value == "true" && (config.StripeApiSecret == "" || config.StripeWebhookSecret == "" || config.StripePriceId == "") {
 			return "无法启用 Stripe 支付，请先填入 Stripe API Secret、Webhook Secret 和 Price ID！"
 		}
+	case "SMTPServer":
+		if err := helper.ValidateOutboundHost(option.Value); err != nil {
+			return "SMTP 服务器地址不合法: " + err.Error()
+		}
 	case "AuditEnabled":
 		if option.Value == "true" && (config.AuditAWSAccessKey == "" || config.AuditAWSSecretKey == "" || config.AuditAWSRegion == "" || config.AuditFirehoseStream == "") {
 			return "无法启用审计模块，请先填入 AWS 凭证、Region 和 Firehose Stream 名称！"

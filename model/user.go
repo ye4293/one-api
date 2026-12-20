@@ -1,6 +1,8 @@
 package model
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -186,6 +188,13 @@ func GetUserById(id int, selectAll bool) (*User, error) {
 		err = DB.Omit("password").First(&user, "id = ?", id).Error
 	}
 	return &user, err
+}
+
+// SessionCredentialSig 生成会话凭据指纹：密码哈希或 access_token 任一变更后指纹改变，
+// 用于让旧会话立即失效（防被窃取的 cookie 在改密后继续使用）。
+func SessionCredentialSig(user *User) string {
+	sum := sha256.Sum256([]byte(user.Password + "|" + user.AccessToken))
+	return hex.EncodeToString(sum[:8])
 }
 
 func GetUserByUsername(username string, selectAll bool) (*User, error) {

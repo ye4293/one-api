@@ -2,11 +2,11 @@ package util
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"time"
 
 	"github.com/songquanpeng/one-api/common/config"
+	"github.com/songquanpeng/one-api/common/helper"
 )
 
 // var HTTPClient *http.Client
@@ -40,14 +40,11 @@ func init() {
 		WriteBufferSize:     32 * 1024,
 		ReadBufferSize:      32 * 1024,
 		// 设置连接拨号器，解决 HTTP/2 连接超时问题
-		DialContext: (&net.Dialer{
-			Timeout:   30 * time.Second, // 连接超时：30秒
-			KeepAlive: 30 * time.Second, // TCP KeepAlive：30秒
-		}).DialContext,
-		ForceAttemptHTTP2:     true,             // 强制尝试 HTTP/2，确保正确处理 HTTP/2 协议
-		TLSHandshakeTimeout:   15 * time.Second, // TLS握手超时：15秒（增加以适应网络延迟）
-		ResponseHeaderTimeout: relayTimeout,     // 响应头超时：使用 RELAY_TIMEOUT 配置
-		ExpectContinueTimeout: 1 * time.Second,  // Expect-Continue超时：1秒
+		DialContext:           helper.SafeDialContext(30*time.Second, 30*time.Second), // 出站地址校验
+		ForceAttemptHTTP2:     true,                                                   // 强制尝试 HTTP/2，确保正确处理 HTTP/2 协议
+		TLSHandshakeTimeout:   15 * time.Second,                                       // TLS握手超时：15秒（增加以适应网络延迟）
+		ResponseHeaderTimeout: relayTimeout,                                           // 响应头超时：使用 RELAY_TIMEOUT 配置
+		ExpectContinueTimeout: 1 * time.Second,                                        // Expect-Continue超时：1秒
 	}
 
 	httpClient = &http.Client{
@@ -67,14 +64,11 @@ func init() {
 
 	// Separate transport for impatient client (用于快速查询等场景)
 	impatientTransport := &http.Transport{
-		MaxIdleConns:        10,
-		MaxIdleConnsPerHost: 5,
-		IdleConnTimeout:     30 * time.Second, // 连接空闲超时：30秒
-		DisableKeepAlives:   false,
-		DialContext: (&net.Dialer{
-			Timeout:   10 * time.Second, // 连接超时：10秒
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
+		MaxIdleConns:          10,
+		MaxIdleConnsPerHost:   5,
+		IdleConnTimeout:       30 * time.Second, // 连接空闲超时：30秒
+		DisableKeepAlives:     false,
+		DialContext:           helper.SafeDialContext(10*time.Second, 30*time.Second), // 出站地址校验
 		ForceAttemptHTTP2:     true,
 		TLSHandshakeTimeout:   5 * time.Second,  // TLS握手超时：5秒
 		ResponseHeaderTimeout: 60 * time.Second, // 响应头超时：60秒（用于快速接口）

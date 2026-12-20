@@ -19,6 +19,7 @@ import (
 
 	"github.com/songquanpeng/one-api/common"
 	"github.com/songquanpeng/one-api/common/config"
+	commonhelper "github.com/songquanpeng/one-api/common/helper"
 	"github.com/songquanpeng/one-api/common/logger"
 	"github.com/songquanpeng/one-api/common/message"
 	"github.com/songquanpeng/one-api/common/metrics"
@@ -163,6 +164,9 @@ func testChannelViaResponses(channel *model.Channel, modelName, testKey string) 
 		baseURL = "https://api.openai.com"
 	}
 	requestURL := strings.TrimRight(baseURL, "/") + "/v1/responses"
+	if err := commonhelper.ValidateOutboundURL(requestURL); err != nil {
+		return err, nil
+	}
 
 	payload := map[string]interface{}{
 		"model":  modelName,
@@ -181,7 +185,7 @@ func testChannelViaResponses(channel *model.Channel, modelName, testKey string) 
 	req.Header.Set("Authorization", "Bearer "+testKey)
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 60 * time.Second}
+	client := commonhelper.NewSafeHTTPClient(60 * time.Second)
 	tik := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
@@ -340,6 +344,10 @@ func testChannelWithObservation(channel *model.Channel, specifiedModel string, a
 		}
 		testKey = actualKey
 		keyIndex = selectedIndex
+	}
+
+	if err := commonhelper.ValidateOutboundURL(channel.GetBaseURL()); err != nil {
+		return err, nil, specifiedModel, keyIndex
 	}
 
 	c.Request.Header.Set("Authorization", "Bearer "+testKey)

@@ -1279,7 +1279,7 @@ func RelayOcr(c *gin.Context) {
 	request.Header.Set("Authorization", "Bearer "+channel.Key)
 
 	// Send the request
-	client := &http.Client{}
+	client := helper.NewSafeHTTPClient(0)
 	response, err := client.Do(request)
 	if err != nil {
 		logger.Error(ctx, fmt.Sprintf("Failed to send request: %v", err))
@@ -1562,9 +1562,7 @@ func relayRecraftHelper(c *gin.Context) *model.ErrorWithStatusCode {
 	request.Header.Set("Authorization", "Bearer "+channel.Key)
 
 	// Send the request
-	client := &http.Client{
-		Timeout: 120 * time.Second,
-	}
+	client := helper.NewSafeHTTPClient(120 * time.Second)
 	response, err := client.Do(request)
 	if err != nil {
 		logger.Errorf(ctx, "[%s] Failed to send request: %v", requestID, err)
@@ -3607,7 +3605,7 @@ func relayAnthropicCountTokens(c *gin.Context, channel *dbmodel.Channel, request
 	proxyReq.Header.Set("anthropic-version", "2023-06-01")
 
 	// 发送请求
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := helper.NewSafeHTTPClient(30 * time.Second)
 	resp, err := client.Do(proxyReq)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{

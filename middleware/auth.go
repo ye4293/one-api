@@ -12,15 +12,21 @@ import (
 	"github.com/songquanpeng/one-api/model"
 )
 
-// resolveManagementUser 只将会话中的 ID 作为身份线索，状态与权限始终从数据库读取。
+// sessionCredentialSigKey 存放会话签发时用户的凭据指纹。
+// 密码或 access_token 变更后指纹改变，旧会话立即失效。
+const sessionCredentialSigKey = "cred_sig"
+
+// resolveManagementUser 只将会话中的 ID 作为身份线索，状态、权限与凭据指纹始终从数据库读取。
 func resolveManagementUser(c *gin.Context) *model.User {
 	session := sessions.Default(c)
 	if session.Get("username") != nil {
 		id, ok := session.Get("id").(int)
 		if ok && id > 0 {
-			user, err := model.GetUserById(id, false)
+			user, err := model.GetUserById(id, true)
 			if err == nil && user.Status == common.UserStatusEnabled && !blacklist.IsUserBanned(user.Id) {
-				return user
+				if sig, _ := session.Get(sessionCredentialSigKey).(string); sig != "" && sig == model.SessionCredentialSig(user) {
+					return user
+				}
 			}
 		}
 		session.Clear()
