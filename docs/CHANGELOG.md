@@ -8,6 +8,14 @@
 
 ## 2026-12-20
 
+### fix(security): 登录即开 step-up 窗口，修复登录后首个敏感操作 403
+- **分支**: `main`
+- **类型**: fix
+- **涉及文件**: `controller/user.go`、`controller/login_stepup_test.go`、`app/lib/stepup.ts`、`app/lib/clientFetch.ts`、`components/layout/reauth-dialog.tsx`、`components/layout/providers.tsx`
+- **说明**: `setupLogin` 创建会话时 `stepUp` 硬编码为 `false`，管理员用密码 + TOTP 完成强认证后 `step_up_at` 仍为 0，登录后第一个敏感写操作（如删除 API Key）立即 403 `reauth_needed`。改为 `stepUp := !pendingMFA && c.GetBool("mfa_verified")`，已完成 MFA 校验的正式会话登录即开启 5 分钟窗口；pending 会话与 OAuth 补验会话行为不变。前端 ezlinkai-web 新增全局 reauth 弹窗（密码 + TOTP），`clientFetch` 拦截器与 `window.fetch` 拦截器统一识别 step-up 403，验证通过后自动重放原请求，覆盖删除 key 等直接调用 `fetch` 的操作。
+- **验证**: `go build ./... && go vet ./...` 通过；新增 `controller/login_stepup_test.go` 3 个用例通过；`go test ./middleware/ ./common/` 通过；前端 `tsc --noEmit` 通过。
+- **关联计划**: `docs/plans/2026-12-20-stepup-login-window-and-reauth-dialog.md`
+
 ### fix(security): 服务端会话、MFA 与敏感操作 step-up 加固
 - **分支**: `fix/session-reauth-mfa-hardening`
 - **类型**: fix

@@ -139,7 +139,9 @@ func setupLogin(user *model.User, c *gin.Context) {
 	isAdmin := user.Role >= common.RoleAdminUser
 	// 管理员未绑定 TOTP 时必须先完成绑定；已启用 TOTP 的账号若经 OAuth 登录也需补验。
 	pendingMFA := (isAdmin && !user.TotpEnabled) || (user.TotpEnabled && !c.GetBool("mfa_verified"))
-	token, _, err := model.CreateUserSession(user, c.ClientIP(), c.Request.UserAgent(), pendingMFA, false)
+	// 本次登录已完成密码 + TOTP 强认证时直接开启 step-up 窗口，避免登录后首个敏感操作立刻被要求再次验证。
+	stepUp := !pendingMFA && c.GetBool("mfa_verified")
+	token, _, err := model.CreateUserSession(user, c.ClientIP(), c.Request.UserAgent(), pendingMFA, stepUp)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "会话创建失败"})
 		return
