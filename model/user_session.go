@@ -169,12 +169,37 @@ func CleanupExpiredSessions() error {
 	return DB.Where("expires_at < ? OR revoked_at > 0", now).Delete(&UserSession{}).Error
 }
 
-// ActivatePendingSession 将待 MFA 会话转为正式会话并记录 step-up。
+// ActivatePendingSession 将有效的待 MFA 会话转为正式会话，并重设正式会话期限。
 func ActivatePendingSession(sessionID int) error {
 	now := helper.GetTimestamp()
-	return DB.Model(&UserSession{}).Where("id = ? AND revoked_at = 0", sessionID).Updates(map[string]any{
+	var session UserSession
+	if err := DB.Where("id = ? AND pending_mfa = ? AND revoked_at = 0 AND expires_at > ? AND idle_until > ?", sessionID, true, now, now).First(&session).Error; err != nil {
+		return err
+	}
+	var user User
+	if err := DB.First(&user, session.UserId).Error; err != nil {
+		return err
+	}
+	if user.Status != common.UserStatusEnabled {
+		return errors.New("user disabled")
+	}
+	idle, abs := int64(SessionIdleSecondsUser), int64(SessionAbsSecondsUser)
+	if user.Role >= common.RoleAdminUser {
+		idle, abs = SessionIdleSecondsAdmin, SessionAbsSecondsAdmin
+	}
+	// 更新时再次校验状态，避免并发吊销或重复验证重新延长会话。
+	result := DB.Model(&UserSession{}).Where("id = ? AND pending_mfa = ? AND revoked_at = 0 AND expires_at > ? AND idle_until > ?", sessionID, true, now, now).Updates(map[string]any{
 		"pending_mfa":  false,
 		"step_up_at":   now,
 		"last_seen_at": now,
-	}).Error
+		"expires_at":   now + abs,
+		"idle_until":   now + idle,
+	})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errors.New("session expired, revoked or already activated")
+	}
+	return nil
 }
