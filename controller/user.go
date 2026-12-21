@@ -403,6 +403,7 @@ func GetUser(c *gin.Context) {
 // }
 
 func GenerateAccessToken(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	id := c.GetInt("id")
 	user, err := model.GetUserById(id, true)
 	if err != nil {
@@ -412,20 +413,11 @@ func GenerateAccessToken(c *gin.Context) {
 		})
 		return
 	}
-	user.AccessToken = helper.GetUUID()
-
-	if model.DB.Where("access_token = ?", user.AccessToken).First(user).RowsAffected != 0 {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "请重试，系统生成的 UUID 竟然重复了！",
-		})
-		return
-	}
-
 	auditlog.SetAction(c, "user.access_token_regenerate")
 	auditlog.SetResource(c, "user", strconv.Itoa(user.Id))
 	auditlog.SetDetail(c, map[string]any{"username": user.Username})
-	if err := user.Update(false); err != nil {
+	token, session, err := model.RotateManagementSession(user, c.GetInt("session_id"), c.ClientIP(), c.Request.UserAgent())
+	if err != nil {
 		auditlog.SetSuccess(c, false)
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
@@ -433,12 +425,14 @@ func GenerateAccessToken(c *gin.Context) {
 		})
 		return
 	}
-	// 轮换后吊销该用户其他会话；当前会话保留。
-	_ = model.RevokeUserSessions(user.Id, c.GetInt("session_id"))
-
+	auditlog.SetSuccess(c, true)
 	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "旧管理令牌已失效，请重新登录",
+		"success":              true,
+		"message":              "管理令牌已生成，旧管理令牌已失效",
+		"data":                 token,
+		"expires_at":           session.ExpiresAt,
+		"idle_timeout_seconds": session.IdleUntil - session.CreatedAt,
+		"step_up_seconds":      model.SessionStepUpWindowSecs,
 	})
 	return
 }

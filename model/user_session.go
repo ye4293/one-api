@@ -9,6 +9,7 @@ import (
 
 	"github.com/songquanpeng/one-api/common"
 	"github.com/songquanpeng/one-api/common/helper"
+	"gorm.io/gorm"
 )
 
 const (
@@ -21,18 +22,19 @@ const (
 
 // UserSession 服务端会话：Cookie 或 Bearer 只携带随机 token，服务端存哈希，可随时吊销。
 type UserSession struct {
-	Id         int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	UserId     int    `json:"user_id" gorm:"index"`
-	TokenHash  string `json:"-" gorm:"type:char(64);uniqueIndex"`
-	CreatedAt  int64  `json:"created_at" gorm:"bigint"`
-	LastSeenAt int64  `json:"last_seen_at" gorm:"bigint"`
-	ExpiresAt  int64  `json:"expires_at" gorm:"bigint;index"`
-	IdleUntil  int64  `json:"idle_until" gorm:"bigint"`
-	StepUpAt   int64  `json:"step_up_at" gorm:"bigint;default:0"`
-	PendingMFA bool   `json:"-" gorm:"default:false"`
-	RevokedAt  int64  `json:"revoked_at" gorm:"bigint;default:0;index"`
-	IP         string `json:"ip" gorm:"type:varchar(64)"`
-	UserAgent  string `json:"user_agent" gorm:"type:varchar(255)"`
+	Id              int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	UserId          int    `json:"user_id" gorm:"index"`
+	TokenHash       string `json:"-" gorm:"type:char(64);uniqueIndex"`
+	CreatedAt       int64  `json:"created_at" gorm:"bigint"`
+	LastSeenAt      int64  `json:"last_seen_at" gorm:"bigint"`
+	ExpiresAt       int64  `json:"expires_at" gorm:"bigint;index"`
+	IdleUntil       int64  `json:"idle_until" gorm:"bigint"`
+	StepUpAt        int64  `json:"step_up_at" gorm:"bigint;default:0"`
+	PendingMFA      bool   `json:"-" gorm:"default:false"`
+	ManagementToken bool   `json:"-" gorm:"default:false;index"`
+	RevokedAt       int64  `json:"revoked_at" gorm:"bigint;default:0;index"`
+	IP              string `json:"ip" gorm:"type:varchar(64)"`
+	UserAgent       string `json:"user_agent" gorm:"type:varchar(255)"`
 }
 
 func (UserSession) TableName() string {
@@ -54,6 +56,17 @@ func newSessionToken() (string, error) {
 
 // CreateUserSession 创建服务端会话并返回明文 token（仅此一次可见）。
 func CreateUserSession(user *User, ip, userAgent string, pendingMFA bool, stepUp bool) (string, *UserSession, error) {
+	token, session, err := prepareUserSession(user, ip, userAgent, pendingMFA, stepUp)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := DB.Create(session).Error; err != nil {
+		return "", nil, err
+	}
+	return token, session, nil
+}
+
+func prepareUserSession(user *User, ip, userAgent string, pendingMFA bool, stepUp bool) (string, *UserSession, error) {
 	token, err := newSessionToken()
 	if err != nil {
 		return "", nil, err
@@ -80,7 +93,47 @@ func CreateUserSession(user *User, ip, userAgent string, pendingMFA bool, stepUp
 	if stepUp && !pendingMFA {
 		session.StepUpAt = now
 	}
-	if err := DB.Create(session).Error; err != nil {
+	return token, session, nil
+}
+
+// RotateManagementSession 在强认证后签发独立的管理会话令牌，原子吊销旧管理令牌。
+// 管理令牌沿用普通会话的期限与二次验证规则，不影响浏览器登录会话。
+func RotateManagementSession(user *User, sourceSessionID int, ip, userAgent string) (string, *UserSession, error) {
+	token, session, err := prepareUserSession(user, ip, userAgent, false, false)
+	if err != nil {
+		return "", nil, err
+	}
+	session.ManagementToken = true
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		// 更新用户行以串行化同一用户的令牌轮换，同时使遗留管理令牌失效。
+		result := tx.Model(&User{}).Where("id = ? AND status = ?", user.Id, common.UserStatusEnabled).
+			Update("access_token", helper.GetUUID())
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return errors.New("user disabled or deleted")
+		}
+		// 事务内再次校验来源会话，防止认证后被吊销的会话签发新令牌。
+		var source UserSession
+		if err := tx.Where("id = ? AND user_id = ?", sourceSessionID, user.Id).First(&source).Error; err != nil {
+			return err
+		}
+		now := helper.GetTimestamp()
+		if source.RevokedAt != 0 || source.PendingMFA || now >= source.ExpiresAt || now >= source.IdleUntil ||
+			source.StepUpAt == 0 || now-source.StepUpAt > SessionStepUpWindowSecs {
+			return errors.New("source session expired, revoked or requires reauthentication")
+		}
+		// 继承强认证时间，不能通过反复轮换令牌无限延长二次验证窗口。
+		session.StepUpAt = source.StepUpAt
+		if err := tx.Model(&UserSession{}).
+			Where("user_id = ? AND management_token = ? AND revoked_at = 0", user.Id, true).
+			Update("revoked_at", helper.GetTimestamp()).Error; err != nil {
+			return err
+		}
+		return tx.Create(session).Error
+	})
+	if err != nil {
 		return "", nil, err
 	}
 	return token, session, nil
