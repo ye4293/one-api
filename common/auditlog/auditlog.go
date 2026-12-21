@@ -129,7 +129,7 @@ var sensitiveKeys = map[string]bool{
 
 // IsSensitiveKey 判断字段名是否为敏感字段
 func IsSensitiveKey(k string) bool {
-	return sensitiveKeys[strings.ToLower(strings.TrimSpace(k))]
+	return IsMFAKey(k) || sensitiveKeys[strings.ToLower(strings.TrimSpace(k))]
 }
 
 // MaskSecret 保留首尾少量字符，中间用 *** 替代
@@ -150,6 +150,10 @@ func Sanitize(v any) any {
 	case map[string]any:
 		out := make(map[string]any, len(val))
 		for k, item := range val {
+			if IsMFAKey(k) {
+				out[k] = "***"
+				continue
+			}
 			if IsSensitiveKey(k) {
 				out[k] = maskAny(item)
 				continue
@@ -160,11 +164,15 @@ func Sanitize(v any) any {
 	case map[string]string:
 		out := make(map[string]any, len(val))
 		for k, item := range val {
+			if IsMFAKey(k) {
+				out[k] = "***"
+				continue
+			}
 			if IsSensitiveKey(k) {
 				out[k] = MaskSecret(item)
 				continue
 			}
-			out[k] = truncate(item)
+			out[k] = truncate(RedactMFA(item))
 		}
 		return out
 	case []any:
@@ -174,7 +182,7 @@ func Sanitize(v any) any {
 		}
 		return out
 	case string:
-		return truncate(val)
+		return truncate(RedactMFA(val))
 	default:
 		return v
 	}

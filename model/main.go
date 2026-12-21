@@ -2,10 +2,13 @@ package model
 
 import (
 	"fmt"
+	"io"
+	"log"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/songquanpeng/one-api/common"
 	"github.com/songquanpeng/one-api/common/config"
 	"github.com/songquanpeng/one-api/common/env"
@@ -15,10 +18,20 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 var DB *gorm.DB
 var LOG_DB *gorm.DB
+
+// databaseLogger 保留 SQL 结构与耗时，禁止打印包括 MFA 密钥在内的绑定参数。
+func databaseLogger(writer io.Writer) gormlogger.Interface {
+	return gormlogger.New(log.New(writer, "\r\n", log.LstdFlags), gormlogger.Config{
+		SlowThreshold:        200 * time.Millisecond,
+		LogLevel:             gormlogger.Warn,
+		ParameterizedQueries: true,
+	})
+}
 
 func CreateRootAccountIfNeed() error {
 	var user User
@@ -71,6 +84,7 @@ func chooseDB(envName string) (*gorm.DB, error) {
 				PreferSimpleProtocol: true, // disables implicit prepared statement usage
 			}), &gorm.Config{
 				PrepareStmt: true, // precompile SQL
+				Logger:      databaseLogger(gin.DefaultWriter),
 			})
 		}
 		// Use MySQL
@@ -78,6 +92,7 @@ func chooseDB(envName string) (*gorm.DB, error) {
 		common.UsingMySQL = true
 		return gorm.Open(mysql.Open(dsn), &gorm.Config{
 			PrepareStmt: true, // precompile SQL
+			Logger:      databaseLogger(gin.DefaultWriter),
 		})
 	}
 	// Use SQLite
@@ -86,6 +101,7 @@ func chooseDB(envName string) (*gorm.DB, error) {
 	config := fmt.Sprintf("?_busy_timeout=%d&_journal_mode=WAL", common.SQLiteBusyTimeout)
 	return gorm.Open(sqlite.Open(common.SQLitePath+config), &gorm.Config{
 		PrepareStmt: true, // precompile SQL
+		Logger:      databaseLogger(gin.DefaultWriter),
 	})
 }
 

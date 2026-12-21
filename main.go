@@ -260,7 +260,7 @@ func run() error {
 
 	// Initialize HTTP server
 	server := gin.New()
-	server.Use(gin.Recovery())
+	server.Use(gin.RecoveryWithWriter(logger.RedactMFAWriter(gin.DefaultErrorWriter)))
 	// This will cause SSE not to work!!!
 	//server.Use(gzip.Gzip(gzip.DefaultCompression))
 	server.Use(middleware.RequestId())

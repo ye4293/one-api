@@ -2,6 +2,8 @@ package audit
 
 import (
 	"encoding/json"
+
+	"github.com/songquanpeng/one-api/common/auditlog"
 )
 
 type firehoseRow struct {
@@ -57,5 +59,5 @@ func toNDJSONLine(r *AuditRecord) string {
 		DroppedNote:             r.DroppedNote,
 	}
 	b, _ := json.Marshal(row)
-	return string(b) + "\n"
+	return auditlog.RedactMFA(string(b)) + "\n"
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/songquanpeng/one-api/common/auditlog"
 	"github.com/songquanpeng/one-api/common/config"
 	"github.com/songquanpeng/one-api/common/helper"
 )
@@ -97,6 +98,10 @@ func SetupLogger() {
 // WriteAccessLog 由 middleware 调用，把 HTTP 请求日志写到 oneapi-access-*.log。
 // 与应用日志物理分离，Promtail 可用 stream=access 标签独立采集，不污染 general/error 流。
 func WriteAccessLog(line []byte) {
+	line = []byte(auditlog.RedactMFA(string(line)))
+	if len(line) == 0 || line[len(line)-1] != '\n' {
+		line = append(line, '\n')
+	}
 	w := accessWriter
 	if w == nil {
 		// SetupLogger 未跑或 LogDir 未设置时回落到 stdout，保证不丢日志。
@@ -117,7 +122,7 @@ func writeJSONLog(writer io.Writer, level, requestId, msg string) {
 		Ts:        time.Now().Format(time.RFC3339Nano),
 		Level:     level,
 		RequestId: requestId,
-		Msg:       msg,
+		Msg:       auditlog.RedactMFA(msg),
 		Service:   config.ServiceName,
 		Instance:  config.InstanceId,
 	}

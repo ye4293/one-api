@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/songquanpeng/one-api/common/auditlog"
 )
 
 // FinalizeInput 汇集中间件 defer 阶段才掌握的原始请求/响应数据。
@@ -35,7 +36,7 @@ func BuildAndSubmit(c *gin.Context, in FinalizeInput) {
 		return
 	}
 
-	origBody, origTrunc := truncate(string(in.OrigBody), pkgConfig.MaxBodyKB)
+	origBody, origTrunc := truncate(auditlog.RedactMFA(string(in.OrigBody)), pkgConfig.MaxBodyKB)
 	truncFields := append([]string{}, ac.truncatedFields...)
 	if origTrunc {
 		truncFields = append(truncFields, "original_req_body")
@@ -53,14 +54,17 @@ func BuildAndSubmit(c *gin.Context, in FinalizeInput) {
 		origHeaders = headersToJSON(redactHeaders(in.OrigHeaders, pkgConfig.redactSet))
 	}
 
-	sameAsOrig := ac.ConvertedReqBody != "" && ac.ConvertedReqBody == origBody
+	convertedBody := auditlog.RedactMFA(ac.ConvertedReqBody)
+	sameAsOrig := convertedBody != "" && convertedBody == origBody
 
 	// 检查四个 body 字段总大小是否超过 S3 阈值
-	convBody := ac.ConvertedReqBody
+	convBody := convertedBody
+	upstreamResponse := auditlog.RedactMFA(ac.UpstreamResponse)
+	clientResponse := auditlog.RedactMFA(in.ClientResponse)
 	if sameAsOrig {
 		convBody = ""
 	}
-	totalBodySize := len(origBody) + len(convBody) + len(ac.UpstreamResponse) + len(in.ClientResponse)
+	totalBodySize := len(origBody) + len(convBody) + len(upstreamResponse) + len(clientResponse)
 	threshold := pkgConfig.BodyS3ThresholdKB * 1024
 
 	var s3Key string
@@ -70,14 +74,14 @@ func BuildAndSubmit(c *gin.Context, in FinalizeInput) {
 		uploadBodyAsync(pkgConfig, awsClient.s3c, s3Key, bodyDoc{
 			OriginalReqBody:  origBody,
 			ConvertedReqBody: convBody,
-			UpstreamResponse: ac.UpstreamResponse,
-			ClientResponse:   in.ClientResponse,
+			UpstreamResponse: upstreamResponse,
+			ClientResponse:   clientResponse,
 		})
 		// body 字段留空，Iceberg 只存 key
 		origBody = ""
 		convBody = ""
-		ac.UpstreamResponse = ""
-		in.ClientResponse = ""
+		upstreamResponse = ""
+		clientResponse = ""
 	}
 
 	r := &AuditRecord{
@@ -97,8 +101,8 @@ func BuildAndSubmit(c *gin.Context, in FinalizeInput) {
 		ConvertedReqHeaders:     convHeaders,
 		ConvertedReqBody:        convBody,
 		ConvertedSameAsOriginal: sameAsOrig,
-		UpstreamResponse:        ac.UpstreamResponse,
-		ClientResponse:          in.ClientResponse,
+		UpstreamResponse:        upstreamResponse,
+		ClientResponse:          clientResponse,
 		TruncatedFields:         truncFields,
 	}
 	Submit(r)

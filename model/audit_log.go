@@ -3,6 +3,7 @@ package model
 import (
 	"strings"
 
+	"github.com/songquanpeng/one-api/common/auditlog"
 	"github.com/songquanpeng/one-api/common/helper"
 	"github.com/songquanpeng/one-api/common/logger"
 	"gorm.io/gorm"
@@ -38,6 +39,8 @@ func RecordUserAudit(log *UserAuditLog) {
 	if log == nil {
 		return
 	}
+	log.Detail = auditlog.RedactMFA(log.Detail)
+	log.ErrorMsg = auditlog.RedactMFA(log.ErrorMsg)
 	if log.CreatedAt == 0 {
 		log.CreatedAt = helper.GetTimestamp()
 	}
@@ -134,6 +137,10 @@ func GetUserAuditLogs(f AuditLogFilter) ([]UserAuditLog, int64, error) {
 	}
 	var logs []UserAuditLog
 	err := q.Order("id DESC").Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).Find(&logs).Error
+	for i := range logs {
+		logs[i].Detail = auditlog.RedactMFA(logs[i].Detail)
+		logs[i].ErrorMsg = auditlog.RedactMFA(logs[i].ErrorMsg)
+	}
 	return logs, total, err
 }
 
@@ -143,5 +150,7 @@ func GetUserAuditLogById(id int64) (*UserAuditLog, error) {
 	if err := DB.First(&log, id).Error; err != nil {
 		return nil, err
 	}
+	log.Detail = auditlog.RedactMFA(log.Detail)
+	log.ErrorMsg = auditlog.RedactMFA(log.ErrorMsg)
 	return &log, nil
 }

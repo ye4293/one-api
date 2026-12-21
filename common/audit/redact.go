@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/songquanpeng/one-api/common/auditlog"
 )
 
 const redactedValue = "***REDACTED***"
@@ -14,12 +16,15 @@ func redactHeaders(h http.Header, redactSet map[string]struct{}) http.Header {
 		name := strings.ToLower(k)
 		_, configured := redactSet[name]
 		// Gemini 鉴权头必须脱敏，避免自定义配置遗漏渠道密钥。
-		if configured || name == "x-goog-api-key" {
+		if configured || name == "x-goog-api-key" || auditlog.IsMFAKey(name) {
 			out[k] = []string{redactedValue}
 			continue
 		}
 		cp := make([]string, len(vs))
 		copy(cp, vs)
+		for i := range cp {
+			cp[i] = auditlog.RedactMFA(cp[i])
+		}
 		out[k] = cp
 	}
 	return out
