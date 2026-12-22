@@ -257,6 +257,7 @@ func DeleteUsersByIds(ids []int) error {
 	for _, id := range ids {
 		blacklist.BanUser(id)
 		_ = RevokeUserSessions(id, 0)
+		_ = RevokeUserApiAccessKeys(id)
 	}
 
 	// 如果你需要检查是否所有的用户都被成功删除（比如有些ID可能不存在），你可以检查result.RowsAffected
@@ -309,6 +310,7 @@ func (user *User) Update(updatePassword bool) error {
 	if user.Status == common.UserStatusDisabled {
 		blacklist.BanUser(user.Id)
 		_ = RevokeUserSessions(user.Id, 0)
+		_ = RevokeUserApiAccessKeys(user.Id)
 	} else if user.Status == common.UserStatusEnabled {
 		blacklist.UnbanUser(user.Id)
 	}
@@ -322,6 +324,7 @@ func (user *User) Delete() error {
 	}
 	blacklist.BanUser(user.Id)
 	_ = RevokeUserSessions(user.Id, 0)
+	_ = RevokeUserApiAccessKeys(user.Id)
 	user.Username = fmt.Sprintf("deleted_%s", helper.GetUUID())
 	user.Status = common.UserStatusDeleted
 	err := DB.Model(user).Updates(user).Error

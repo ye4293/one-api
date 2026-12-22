@@ -45,6 +45,29 @@ func resolveManagementUser(c *gin.Context) *model.User {
 }
 
 func authHelper(c *gin.Context, minRole int) {
+	// 访问密钥（ezk_ 前缀）走独立校验：IP 白名单 + 路由 scope，不回退到会话认证。
+	if plain, ok := apiAccessKeyFromRequest(c); ok {
+		user, key, status, message := authenticateApiAccessKey(c, plain)
+		if user == nil {
+			c.JSON(status, gin.H{"success": false, "message": message})
+			c.Abort()
+			return
+		}
+		if user.Role < minRole {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"success": false,
+				"message": "You do not have permission to perform this operation. Insufficient permissions.",
+			})
+			c.Abort()
+			return
+		}
+		c.Set(ApiAccessKeyIdKey, key.Id)
+		c.Set("username", user.Username)
+		c.Set("role", user.Role)
+		c.Set("id", user.Id)
+		c.Next()
+		return
+	}
 	user := resolveManagementUser(c)
 	if user == nil {
 		c.JSON(http.StatusUnauthorized, gin.H{
@@ -90,6 +113,11 @@ func RootAuth() func(c *gin.Context) {
 // 用于公开端点需要根据角色返回不同数据的场景
 func TryUserAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		// 访问密钥不用于可选认证的公开接口，按匿名处理。
+		if _, ok := apiAccessKeyFromRequest(c); ok {
+			c.Next()
+			return
+		}
 		if user := resolveManagementUser(c); user != nil {
 			c.Set("username", user.Username)
 			c.Set("role", user.Role)

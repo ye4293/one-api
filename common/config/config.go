@@ -305,6 +305,10 @@ var (
 var RateLimitKeyExpirationDuration = 20 * time.Minute
 
 var EnableMetric = env.Bool("ENABLE_METRIC", false)
+
+// TrustedProxies 可信反向代理网段（逗号分隔 CIDR/IP），仅用于长期访问密钥的 IP 白名单判定。
+// 为空时只使用 TCP 对端地址，不读取任何转发头；不影响全局 c.ClientIP() 行为。
+var TrustedProxies = env.String("TRUSTED_PROXIES", "")
 var MetricQueueSize = env.Int("METRIC_QUEUE_SIZE", 10)
 var MetricSuccessRateThreshold = env.Float64("METRIC_SUCCESS_RATE_THRESHOLD", 0.8)
 var MetricSuccessChanSize = env.Int("METRIC_SUCCESS_CHAN_SIZE", 1024)

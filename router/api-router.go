@@ -68,6 +68,15 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/stripe/amount", controller.RequestStripeAmount)
 			}
 
+			// 长期访问密钥管理：仅管理员，且只接受登录会话或管理令牌；签发需二次验证。
+			apiKeyRoute := userRoute.Group("/api_keys")
+			apiKeyRoute.Use(middleware.AdminAuth())
+			{
+				apiKeyRoute.GET("", controller.ListApiAccessKeys)
+				apiKeyRoute.POST("", middleware.CriticalRateLimit(), middleware.RequireStepUp(), controller.CreateApiAccessKey)
+				apiKeyRoute.DELETE("/:id", controller.RevokeApiAccessKey)
+			}
+
 			adminRoute := userRoute.Group("/")
 			adminRoute.Use(middleware.AdminAuth(), middleware.RequireStepUpForWrite())
 			{
