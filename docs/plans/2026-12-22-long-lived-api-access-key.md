@@ -19,9 +19,9 @@
 已确认的生产拓扑（2026-12-22，AWS 只读查询）：
 `api.ezlinkai.com` → Global Accelerator `ezlink`（TCP 80/443，**ClientIPPreservationEnabled=false**）→ ALB `ezlink`（us-west-1，internet-facing，安全组 443 对 0.0.0.0/0 开放，XFF 模式 append）→ 目标组 4 台 EC2（ezlink-3/4/5/6，VPC 172.31.0.0/16）:5001。
 
-由于 GA 未开启客户端 IP 保留，ALB 看到并写入 XFF 的是 GA 边缘地址（日志中的 `13.248.x`），**后端当前拿不到真实客户端 IP**。上线访问密钥前需要：
-1. 在 GA 终端节点上为 ALB 开启客户端 IP 保留（基础设施变更，需单独确认与择时操作）；
-2. 生产容器设置 `TRUSTED_PROXIES=172.31.0.0/16`。
+由于 GA 未开启客户端 IP 保留，ALB 看到并写入 XFF 的是 GA 边缘地址（日志中的 `13.248.x`），后端拿不到真实客户端 IP。已于 2026-12-22 处理：
+1. GA `ezlink` 与 `jsy`（jsy 组 ALB `jsy`，目标 jsy-1/2，同 VPC）的 80/443 终端节点组均开启客户端 IP 保留，跨组请求实测日志记录真实来源 IP；
+2. 6 台实例的 compose 均加入 `TRUSTED_PROXIES=172.31.0.0/16`，随下次部署生效。
 
 附带发现（既有问题，不在本次范围）：全局 `c.ClientIP()` 目前取 XFF 最左侧地址且信任任意来源，可被伪造；同时由于 GA 未保留 IP，按 IP 的限流实际是按 GA 边缘地址分桶。
 

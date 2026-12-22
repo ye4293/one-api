@@ -13,7 +13,7 @@
 - **类型**: feat
 - **涉及文件**: `model/api_access_key.go`、`model/main.go`、`model/user.go`、`middleware/api_key.go`、`middleware/trusted_ip.go`、`middleware/auth.go`、`middleware/stepup.go`、`controller/api_key.go`、`router/api-router.go`、`common/config/config.go`、`middleware/api_key_test.go`、`controller/api_key_test.go`、`router/api_key_routes_test.go`
 - **说明**: 管理令牌是 30 分钟空闲超时的会话，无法用于无人值守脚本。新增 `ezk_` 前缀的访问密钥（库中只存 SHA-256，明文仅创建时返回一次），必须绑定 IP 白名单（拒绝过宽网段）、scope（`channel:read` / `channel:write` / `usage:read`）与 1–365 天有效期；按「方法 + 路由」白名单默认拒绝，只开放渠道查询、创建、修改、手动禁用、测试与全站日志 / 用量统计，不开放删除与用户、选项、凭据管理。每次请求实时校验所属用户启用且仍为管理员，禁用或删除用户时吊销其全部密钥；访问密钥请求以 IP 白名单替代逐次二次验证，审计记录带密钥 id、前缀与可信来源 IP。签发（`POST /api/user/api_keys`）要求管理员登录会话 + 二次验证，访问密钥不能管理访问密钥。新增 `TRUSTED_PROXIES`，提供不可伪造的客户端 IP 解析（仅用于访问密钥，不改变全局 `c.ClientIP()`）。
-- **上线前置**: 生产 Global Accelerator `ezlink` 未开启客户端 IP 保留，后端拿不到真实客户端 IP；需开启后并设置 `TRUSTED_PROXIES=172.31.0.0/16`，白名单才会按真实 IP 生效。
+- **基础设施（2026-12-22 已完成）**: Global Accelerator `ezlink`、`jsy` 的 80/443 终端节点组（ALB）均已开启客户端 IP 保留，跨组实测 6 台实例日志记录真实来源 IP；变更前配置备份于操作机 `~/ga-backup-20261222/`。ezlink（ezlink-3/4/5/6，`/www/wwwroot/ezlinkai-2`）与 jsy（jsy-1/2，`/www/wwwroot/jsyapi`）共 6 台的 `docker-compose.yml` 已加入 `TRUSTED_PROXIES=172.31.0.0/16`（备份 `*.bak-trustedproxies-*`），未重启容器，随下次部署生效。注意：开启 IP 保留后全局 `c.ClientIP()`（限流、日志）改为按真实客户端 IP 计，不再按 GA 边缘地址共享。
 - **验证**: `go build ./... && go vet ./...` 通过；新增访问密钥测试（白名单放行、白名单外拒绝、XFF 伪造、可信代理解析、scope 与路由白名单、篡改 / Cookie / 降级 / 过期 / 吊销 / 禁用用户、签发需二次验证、密钥不能签发密钥、列表不泄露明文）全部通过。`common/image` 的 `TestDecode` 与 controller 的 `TestEvaluateUsageBasedChannelDisable_*`、`TestFluxVideoUpscaleLifecycle` 在改动前基线同样失败。
 - **关联计划**: `docs/plans/2026-12-22-long-lived-api-access-key.md`
 
