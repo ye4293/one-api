@@ -6,6 +6,15 @@
 
 ---
 
+## 2026-12-23
+
+### feat(auth): `/v1/responses` 兼容 `x-api-key` 鉴权头
+- **分支**: `main`
+- **类型**: feat
+- **涉及文件**: `middleware/auth.go`、`middleware/auth_test.go`
+- **说明**: `TokenAuth` 原先仅在 `/v1/messages` 前缀路径读取 `x-api-key`，客户端以 `x-api-key` 头调用 `/v1/responses` 会被当作空 key 返回 `Token not provided`。本次为 `/v1/responses` 增加兼容：仅当未提供 `Authorization` 时回退到 `x-api-key`，已有 `Authorization` 时优先级不变；`/v1/messages` 及其他路径行为不变。
+- **验证**: `go build ./...`、`go vet ./...`、`go test ./middleware/` 通过；新增 `TestTokenAuthXApiKeyOnResponses` 覆盖 responses 的 x-api-key/Bearer/优先级/无回退、messages 兼容与 chat completions 不受影响。
+
 ## 2026-12-22
 
 ### feat(auth): 长期管理访问密钥（scope + IP 白名单），供脚本创建渠道与拉取用量

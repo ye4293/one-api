@@ -138,6 +138,16 @@ func TokenAuth() func(c *gin.Context) {
 			}
 		}
 
+		// Responses API 兼容 x-api-key 头（仅当未提供 Authorization 时回退）
+		if strings.HasPrefix(c.Request.URL.Path, "/v1/responses") {
+			if c.Request.Header.Get("Authorization") == "" {
+				xApiKey := c.Request.Header.Get("x-api-key")
+				if xApiKey != "" {
+					c.Request.Header.Set("Authorization", "Bearer "+xApiKey)
+				}
+			}
+		}
+
 		// Gemini API 从 query 参数或 x-goog-api-key header 中获取 key
 		// 支持 v1beta、v1alpha、v1 等版本路径
 		if strings.HasPrefix(c.Request.URL.Path, "/v1beta/models") ||

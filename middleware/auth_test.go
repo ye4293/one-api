@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/songquanpeng/one-api/common"
 	"github.com/songquanpeng/one-api/model"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -95,5 +96,54 @@ func TestStepUpRequired(t *testing.T) {
 	}
 	if w := newRequest(t, r, "/sensitive", "Authorization", "Bearer "+token); w.Code != 200 {
 		t.Fatalf("step-up 后应通过，得到 %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestTokenAuthXApiKeyOnResponses(t *testing.T) {
+	db := setupAuthTestDB(t)
+	if err := db.AutoMigrate(&model.Token{}); err != nil {
+		t.Fatal(err)
+	}
+	oldRedis := common.RedisEnabled
+	common.RedisEnabled = false
+	t.Cleanup(func() { common.RedisEnabled = oldRedis })
+	user := model.User{Id: 304, Username: "relay", Role: 1, Status: 1}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	token := model.Token{
+		UserId:         user.Id,
+		Key:            "testkeyforresponsesxapikey1234567890abcdefghij",
+		Status:         1,
+		ExpiredTime:    -1,
+		UnlimitedQuota: true,
+	}
+	if err := db.Create(&token).Error; err != nil {
+		t.Fatal(err)
+	}
+	r := gin.New()
+	ok := func(c *gin.Context) { c.String(200, "ok") }
+	r.POST("/v1/responses", TokenAuth(), ok)
+	r.POST("/v1/messages", TokenAuth(), ok)
+	r.POST("/v1/chat/completions", TokenAuth(), ok)
+
+	cases := []struct {
+		name string
+		path string
+		kv   []string
+		want int
+	}{
+		{"responses x-api-key", "/v1/responses", []string{"x-api-key", token.Key}, 200},
+		{"responses Bearer", "/v1/responses", []string{"Authorization", "Bearer " + token.Key}, 200},
+		{"responses Authorization 优先", "/v1/responses", []string{"Authorization", "Bearer " + token.Key, "x-api-key", "wrong"}, 200},
+		{"responses 无效 Authorization 不回退", "/v1/responses", []string{"Authorization", "Bearer wrong", "x-api-key", token.Key}, 401},
+		{"messages x-api-key 保持兼容", "/v1/messages", []string{"x-api-key", token.Key}, 200},
+		{"chat completions 不支持 x-api-key", "/v1/chat/completions", []string{"x-api-key", token.Key}, 401},
+	}
+	for _, tc := range cases {
+		w := newRequest(t, r, tc.path, tc.kv...)
+		if w.Code != tc.want {
+			t.Errorf("%s: 期望 %d，得到 %d %s", tc.name, tc.want, w.Code, w.Body.String())
+		}
 	}
 }
