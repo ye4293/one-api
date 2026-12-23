@@ -8,6 +8,14 @@
 
 ## 2026-12-23
 
+### fix(auth): 后端会话过期时前端统一跳转登录页并提示（ezlinkai-web）
+- **分支**: `main`
+- **类型**: fix
+- **涉及文件**: `ezlinkai-web`：`app/lib/session-expired.ts`、`app/lib/clientFetch.ts`、`app/lib/stepup.ts`、`app/dashboard/layout.tsx`、`sections/auth/user-auth-form.tsx`、`tests/session-expired.test.cjs`
+- **说明**: 后端服务端会话空闲超时（管理员 30 分钟 / 普通用户 2 小时，绝对 8 小时 / 24 小时）后，NextAuth JWT 仍有效，页面看似已登录但接口全部返回 401 且无提示。新增 `handleSessionExpired`：清除 NextAuth 会话（`signOut({ redirect: false })`）后跳转 `/sign-in?reason=session_expired&callbackUrl=<当前路径>`，跳过 `/api/auth/`、登录/注册等认证接口，并发多个 401 只处理一次。`clientFetch` 响应拦截器与 `stepup.ts` 全局 `window.fetch` 拦截器统一处理 401；dashboard 布局在服务端探测 `/api/user/self`，401 时直接 redirect 登录页；登录页读取 `reason=session_expired` 显示「登录已过期，请重新登录」，该场景下不自动跳回 dashboard。后端会话时长配置未改。
+- **验证**: `ezlinkai-web` 的 `npx tsc --noEmit` 通过；`node --test tests/*.test.cjs` 11 项全部通过（含新增的 `tests/session-expired.test.cjs`：正常跳转与 callbackUrl、并发去重、认证接口跳过、已在登录页不跳转）。
+- **提交**: `ezlinkai-web` `5a065de`
+
 ### feat(auth): `/v1/responses` 兼容 `x-api-key` 鉴权头
 - **分支**: `main`
 - **类型**: feat
