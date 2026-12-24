@@ -303,6 +303,13 @@ func testChannel(channel *model.Channel, specifiedModel string, auto_enable bool
 // testChannelWithObservation 只为实际发出的测试请求采样；模型名保留映射前名称。
 func testChannelWithObservation(channel *model.Channel, specifiedModel string, auto_enable bool, observation *metrics.AbilityMetric) (err error, openaiErr *relaymodel.Error, actualModel string, keyIndex int) {
 	keyIndex = -1
+	// 测试接口允许无 MFA 调用，返回前统一脱敏含 key 的错误文本（Gemini/Vertex 会把 key 拼进 URL）。
+	testKey := channel.Key
+	defer func() {
+		if err != nil && testKey != "" {
+			err = redactChannelKeyError(err, testKey)
+		}
+	}()
 	// 不支持的渠道类型：图像/视频/音频等，无法用 /v1/chat/completions 测试
 	if auto_enable && isUnsupportedTestChannel(channel.Type) {
 		channelTypeName, ok := common.ChannelTypeToProvider[channel.Type]
@@ -335,7 +342,6 @@ func testChannelWithObservation(channel *model.Channel, specifiedModel string, a
 		Header: make(http.Header),
 	}
 	// 为多密钥渠道选择一个Key进行测试
-	testKey := channel.Key
 	keyIndex = -1
 	if channel.MultiKeyInfo.IsMultiKey {
 		actualKey, selectedIndex, err := channel.GetNextAvailableKey()

@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-24
+
+### feat(security): 渠道模型测试免 MFA step-up，编辑仍要求二次验证
+- **分支**: `main`
+- **类型**: feat
+- **涉及文件**: `router/api-router.go`、`controller/channel-test.go`、`router/channel_stepup_test.go`、`controller/channel_test_key_redaction_test.go`
+- **说明**: 将 `/api/channel` 拆为两组：查看（全部 GET）与模型测试（`POST /test/:id`、`POST /model_channel_test`）只要求 `AdminAuth`，不再要求 MFA step-up；新增、修改、删除、启停、多 key 管理、复制、拉取上游模型（`POST /fetch_models`）等写操作仍经 `RequireStepUpForWrite`。查看接口继续不返回明文 key（`MarshalJSON` + `Omit("key")` 不变）。`testChannelWithObservation` 对测试错误统一调用 `redactChannelKeyError`，防止 Vertex/Gemini 把 `?key=` 拼进 URL 的错误文本在免 MFA 后回传明文密钥。
+- **验证**: `go build ./... && go vet ./...` 通过；新增 `TestChannelTestRoutesDoNotRequireStepUpButEditsDo`（测试/查看接口无 step-up 可用，写接口仍 403 `reauth_needed`）与 `TestChannelTestErrorRedactsKey`（接口响应不含明文 key 且保留 `***REDACTED***` 与错误原因）；`go test ./router ./middleware` 通过；controller 相关回归测试通过。
+- **关联计划**: `docs/plans/2026-12-24-channel-test-without-mfa.md`
+
 ## 2026-12-23
 
 ### fix(auth): 后端会话过期时前端统一跳转登录页并提示（ezlinkai-web）

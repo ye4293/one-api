@@ -133,29 +133,41 @@ func SetApiRouter(router *gin.Engine) {
 			groupConfigRoute.DELETE("/:id", controller.DeleteGroupConfigHandler)
 		}
 
+		// 渠道查看与模型测试不要求 step-up：查看接口不返回明文 key，测试接口在服务端内部取 key，
+		// 错误文本统一经脱敏处理。编辑类写操作仍在下方 channelRoute 中要求 step-up。
+		channelViewRoute := apiRouter.Group("/channel")
+		channelViewRoute.Use(middleware.AdminAuth())
+		{
+			channelViewRoute.GET("/", controller.GetAllChannels)
+			channelViewRoute.GET("/search", controller.SearchChannels)
+			channelViewRoute.GET("/models", controller.ListModels)
+			channelViewRoute.GET("/models_by_id", controller.GetChannelModelsById)
+			channelViewRoute.GET("/types", controller.ListTypes)
+			channelViewRoute.GET("/model/details", controller.ListModelDetails)
+			channelViewRoute.GET("/models_overview", controller.ListModelsOverview)
+			channelViewRoute.GET("/model_channels", controller.ListModelChannels)
+			// 获取上游模型列表（必须在 /:id 之前注册）
+			channelViewRoute.GET("/fetch_models/:id", controller.FetchUpstreamModels)
+			channelViewRoute.GET("/:id", controller.GetChannel)
+			channelViewRoute.GET("/test", controller.TestChannels)
+			channelViewRoute.POST("/test/:id", controller.TestChannel)
+			channelViewRoute.POST("/model_channel_test", controller.TestModelChannel)
+			channelViewRoute.GET("/update_balance", controller.UpdateAllChannelsBalance)
+			channelViewRoute.GET("/update_balance/:id", controller.UpdateChannelBalance)
+			channelViewRoute.GET("/clear_quota/:id", controller.ClearChannelQuota)
+
+			// 多Key管理相关只读接口
+			channelViewRoute.GET("/:id/keys/stats", controller.GetChannelKeyStats)
+			channelViewRoute.GET("/:id/keys/details", controller.GetChannelKeyDetails)
+			channelViewRoute.GET("/:id/keys/health", controller.GetChannelKeyHealthStatus)
+		}
+
 		channelRoute := apiRouter.Group("/channel")
 		channelRoute.Use(middleware.AdminAuth(), middleware.RequireStepUpForWrite())
 		{
-			channelRoute.GET("/", controller.GetAllChannels)
-			channelRoute.GET("/search", controller.SearchChannels)
-			channelRoute.GET("/models", controller.ListModels)
-			channelRoute.GET("/models_by_id", controller.GetChannelModelsById)
-			channelRoute.GET("/types", controller.ListTypes)
-			channelRoute.GET("/model/details", controller.ListModelDetails)
-			channelRoute.GET("/models_overview", controller.ListModelsOverview)
-			channelRoute.GET("/model_channels", controller.ListModelChannels)
 			channelRoute.PUT("/model_channel_priority", controller.UpdateModelChannelPriority)
 			channelRoute.POST("/model_channel_enable", controller.BatchEnableModelChannel)
-			channelRoute.POST("/model_channel_test", controller.TestModelChannel)
-			// 获取上游模型列表（必须在 /:id 之前注册）
-			channelRoute.GET("/fetch_models/:id", controller.FetchUpstreamModels)
 			channelRoute.POST("/fetch_models", controller.FetchModels)
-			channelRoute.GET("/:id", controller.GetChannel)
-			channelRoute.GET("/test", controller.TestChannels)
-			channelRoute.POST("/test/:id", controller.TestChannel)
-			channelRoute.GET("/update_balance", controller.UpdateAllChannelsBalance)
-			channelRoute.GET("/update_balance/:id", controller.UpdateChannelBalance)
-			channelRoute.GET("/clear_quota/:id", controller.ClearChannelQuota)
 			channelRoute.POST("/", controller.AddChannel)
 			channelRoute.PUT("/", controller.UpdateChannel)
 			channelRoute.POST("/batchdelete", controller.BatchDelteChannel)
@@ -164,10 +176,7 @@ func SetApiRouter(router *gin.Engine) {
 			channelRoute.DELETE("/:id", controller.DeleteChannel)
 			channelRoute.POST("/copy/:id", controller.CopyChannel)
 
-			// 多Key管理相关路由
-			channelRoute.GET("/:id/keys/stats", controller.GetChannelKeyStats)
-			channelRoute.GET("/:id/keys/details", controller.GetChannelKeyDetails)
-			channelRoute.GET("/:id/keys/health", controller.GetChannelKeyHealthStatus)
+			// 多Key管理相关写接口
 			channelRoute.POST("/keys/import", controller.BatchImportChannelKeys)
 			channelRoute.POST("/keys/toggle", controller.ToggleChannelKey)
 			channelRoute.POST("/keys/batch-toggle", controller.BatchToggleChannelKeys)
